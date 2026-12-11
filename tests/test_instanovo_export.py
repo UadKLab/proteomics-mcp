@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from proteomics_mcp.core.instanovo_export import export_table_to_instanovo
+from proteomics_mcp.core.spectrum_loader import load_spectrum_from_table
 
 
 def test_export_table_to_instanovo_ipc_uses_required_columns(tmp_path):
@@ -14,6 +15,7 @@ def test_export_table_to_instanovo_ipc_uses_required_columns(tmp_path):
                 "source_name": "runA",
                 "scan_number": 42,
                 "spectrum_id": "runA:42",
+                "rt": 1234.5,
                 "precursor_mz": 500.2,
                 "precursor_charge": 2,
                 "mz_array": [100.0, 200.0],
@@ -33,6 +35,7 @@ def test_export_table_to_instanovo_ipc_uses_required_columns(tmp_path):
         "experiment_name",
         "scan_number",
         "spectrum_id",
+        "retention_time",
         "precursor_mz",
         "precursor_charge",
         "mz_array",
@@ -40,6 +43,22 @@ def test_export_table_to_instanovo_ipc_uses_required_columns(tmp_path):
     ]
     assert exported.loc[0, "experiment_name"] == "runA"
     assert exported.loc[0, "precursor_charge"] == 2
+    # InstaNovo 1.3 reads retention time only from retention_time
+    assert exported.loc[0, "retention_time"] == 1234.5
+    assert "warnings" not in result
+    # and the exported table keeps it when it is read back for scoring
+    assert load_spectrum_from_table(output_path, scan_number=42).rt_seconds == 1234.5
+
+
+@pytest.mark.parametrize(("name", "output_format"), [("instanovo.feather", "ipc"), ("instanovo.ipc", "parquet")])
+def test_export_table_to_instanovo_warns_when_instanovo_would_skip_the_file(tmp_path, name, output_format):
+    input_path = tmp_path / "spectra.feather"
+    pd.DataFrame([{"precursor_mz": 500.2, "precursor_charge": 2, "mz_array": [100.0], "intensity_array": [10.0]}]).to_feather(input_path)
+
+    result = export_table_to_instanovo(input_path, tmp_path / name, output_format=output_format)
+
+    # InstaNovo chooses a reader by extension and skips files it doesn't recognize
+    assert result["warnings"] == [f"InstaNovo reads {output_format} files only with the .{output_format} extension; rename {name} before predicting."]
 
 
 def test_export_table_to_instanovo_parquet_can_include_sequence(tmp_path):

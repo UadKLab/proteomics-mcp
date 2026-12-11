@@ -8,7 +8,7 @@ import pytest
 from proteomics_mcp.adapters import modifications
 from proteomics_mcp.adapters.fragpipe import _peptidoform_from_row
 from proteomics_mcp.adapters.maxquant import _peptidoform_from_modified_sequence
-from proteomics_mcp.adapters.modifications import normalize_peptidoform_to_unimod_style
+from proteomics_mcp.adapters.modifications import format_peptidoform_for_display, normalize_peptidoform_to_unimod_style
 from proteomics_mcp.adapters.proteome_discoverer import _peptidoform_from_annotated_sequence
 from proteomics_mcp.core.annotation import parse_peptidoform
 from proteomics_mcp.core.dataset import _strip_modifications
@@ -146,3 +146,8 @@ def test_unlocalised_modification_is_kept_as_unknown_position_token():
 )
 def test_strip_modifications_handles_every_notation(text, expected):
     assert _strip_modifications(text) == expected
+
+
+def test_instanovo_1_3_modifications_have_display_names():
+    assert format_peptidoform_for_display("[UNIMOD:5][UNIMOD:385]-PEPK[UNIMOD:121]") == "(carbamyl)(nh3loss)-PEPK(gg)"
+    assert format_peptidoform_for_display("C[UNIMOD:1009]M[UNIMOD:425]") == "C(thiazolidine)M(diox)"

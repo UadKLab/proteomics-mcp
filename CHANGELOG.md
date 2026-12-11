@@ -4,6 +4,15 @@ All notable changes to proteomics-mcp are listed here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **InstaNovo 1.3 predictions.** InstaNovo 1.3.0 predicts from a vocabulary of the 20 amino acids, selenocysteine (`U`) and 79 modified residues and N-terminal modifications, with 49 UNIMOD accessions. Every one of those accessions now has a built-in mass, and `U` a residue mass, so precursor mass errors and annotation no longer depend on downloading the Unimod catalog. On 8,853 bovine spectra predicted with the released 1.3.0 checkpoints, 721 of the single model's predictions (8%) got no precursor mass error without the catalog; now none do, and every error within 20 ppm agrees with InstaNovo's `delta_mass_ppm` to 0.1 ppm, for the single model, the three-seed ensemble and refinement runs.
+- **MS2PIP scores grouped N-terminal modifications.** psm_utils refuses InstaNovo 1.3's `[UNIMOD:5][UNIMOD:385]-PEPTIDEK`; MS2PIP now receives the group as its total mass, `[+25.979264]-PEPTIDEK`, and the prediction keeps InstaNovo's spelling. The 36 such predictions in the bovine run scored, where they failed before.
+
+### Fixed
+
+- **InstaNovo export writes `retention_time`.** `export_to_instanovo` wrote the retention time as `rt`, which InstaNovo 1.3 ignores; it now writes `retention_time`, and spectrum lookup reads either column. The export also warns when the file name doesn't end in `.ipc` or `.parquet`: InstaNovo chooses a reader by extension and skips an IPC file named `.feather` without an error.
+
 ## [0.2.0] - 2026-10-29
 
 ### Changed

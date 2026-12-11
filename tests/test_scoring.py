@@ -71,8 +71,11 @@ def reference_mz(sequence: str, charge: int, delta: float = 0.0) -> float:
 
 @pytest.fixture
 def offline_unimod(monkeypatch):
-    """No Unimod catalogue download: only the built-in modification table resolves."""
+    """No Unimod catalogue download: only the built-in modification table resolves, and nothing cached online."""
     monkeypatch.setattr(modifications, "_load_unimod_catalog", lambda: None)
+    modifications.unimod_mass.cache_clear()
+    yield
+    modifications.unimod_mass.cache_clear()
 
 
 def test_precursor_mass_error_is_zero_for_theoretical_mz():
@@ -109,6 +112,43 @@ def test_precursor_mass_error_includes_modifications(offline_unimod, peptidoform
 def test_precursor_mass_error_is_empty_when_a_modification_is_not_understood(offline_unimod, peptidoform):
     assert precursor_mass_errors(peptidoform, 2, reference_mz("PEPTIDE", 2)) == (None, None)
     assert precursor_isotope_corrected_errors(peptidoform, 2, reference_mz("PEPTIDE", 2)) == (None, None, None)
+
+
+# InstaNovo 1.3.0's vocabulary, as its residue file (configs/residues/v1.3.0.yaml) gives it: selenocysteine and every
+# modified residue and N-terminal modification, with the residue's mass included.
+INSTANOVO_1_3_VOCABULARY = {
+    "U": 150.953634, "[UNIMOD:1]": 42.010565, "[UNIMOD:4]": 57.021464, "[UNIMOD:5]": 43.005814,
+    "[UNIMOD:5][UNIMOD:385]": 25.979265, "[UNIMOD:6]": 58.005479, "[UNIMOD:122]": 27.994915,
+    "[UNIMOD:141]": 41.026549, "[UNIMOD:214]": 144.102063, "[UNIMOD:254]": 26.01565, "[UNIMOD:256]": 40.0313,
+    "[UNIMOD:385]": -17.026549, "[UNIMOD:403]": -15.010899, "[UNIMOD:737]": 229.162932, "[UNIMOD:1009]": 12.0,
+    "[UNIMOD:2016]": 304.207146, "S[UNIMOD:5]": 130.037842, "S[UNIMOD:21]": 166.998359, "S[UNIMOD:122]": 115.026943,
+    "S[UNIMOD:385]": 70.005479, "S[UNIMOD:737]": 316.194960, "P[UNIMOD:35]": 113.047679, "T[UNIMOD:21]": 181.014001,
+    "T[UNIMOD:23]": 83.037105, "T[UNIMOD:385]": 84.021121, "C[UNIMOD:4]": 160.030649, "C[UNIMOD:26]": 143.0041,
+    "C[UNIMOD:55]": 408.077341, "C[UNIMOD:303]": 179.00747, "C[UNIMOD:312]": 222.013284, "C[UNIMOD:368]": 69.021464,
+    "C[UNIMOD:382]": 70.00548, "C[UNIMOD:893]": 312.02722, "N[UNIMOD:7]": 115.026943, "N[UNIMOD:43]": 317.122300,
+    "N[UNIMOD:170]": 117.031188, "N[UNIMOD:385]": 97.016378, "D[UNIMOD:23]": 97.016378, "D[UNIMOD:1870]": 167.938407,
+    "Q[UNIMOD:7]": 129.042594, "Q[UNIMOD:28]": 111.032029, "K[UNIMOD:1]": 170.105528, "K[UNIMOD:3]": 354.172561,
+    "K[UNIMOD:5]": 171.100777, "K[UNIMOD:34]": 142.110613, "K[UNIMOD:36]": 156.126263, "K[UNIMOD:37]": 170.141913,
+    "K[UNIMOD:58]": 184.121178, "K[UNIMOD:64]": 228.111007, "K[UNIMOD:121]": 242.137890, "K[UNIMOD:122]": 156.089878,
+    "K[UNIMOD:214]": 272.197026, "K[UNIMOD:259]": 136.109162, "K[UNIMOD:481]": 132.120070,
+    "K[UNIMOD:737]": 357.257895, "K[UNIMOD:747]": 214.095357, "K[UNIMOD:1289]": 198.136828,
+    "K[UNIMOD:1363]": 196.121178, "K[UNIMOD:2016]": 432.302109, "E[UNIMOD:4]": 186.064057, "E[UNIMOD:27]": 111.032028,
+    "E[UNIMOD:34]": 143.058243, "E[UNIMOD:299]": 173.032422, "E[UNIMOD:1870]": 181.954057, "M[UNIMOD:4]": 188.061949,
+    "M[UNIMOD:5]": 174.046299, "M[UNIMOD:35]": 147.035400, "M[UNIMOD:766]": 42.010565, "H[UNIMOD:4]": 194.080376,
+    "R[UNIMOD:7]": 157.085127, "R[UNIMOD:34]": 170.116761, "R[UNIMOD:36]": 184.132411, "R[UNIMOD:188]": 162.121240,
+    "R[UNIMOD:267]": 166.109380, "Y[UNIMOD:21]": 243.02966, "Y[UNIMOD:35]": 179.058244, "Y[UNIMOD:275]": 192.053493,
+    "W[UNIMOD:35]": 202.074228, "W[UNIMOD:351]": 190.074228, "W[UNIMOD:425]": 218.069142,
+}
+
+
+@pytest.mark.parametrize(("token", "mass"), INSTANOVO_1_3_VOCABULARY.items())
+def test_precursor_mass_error_for_every_instanovo_1_3_residue(offline_unimod, token, mass):
+    # Every InstaNovo 1.3 prediction gets a precursor mass error without the Unimod catalogue.
+    peptidoform = f"{token}-PEK" if token.startswith("[") else f"P{token}K"
+    sequence = "PEK" if token.startswith("[") else "PK"
+    ppm, _ = precursor_mass_errors(peptidoform, 2, reference_mz(sequence, 2, mass))
+    assert ppm is not None, peptidoform
+    assert abs(ppm) < 0.1, (peptidoform, ppm)
 
 
 # +3 as search engines accept it: 326 FragPipe PSMs of the manuscript supplement
