@@ -4,6 +4,10 @@ All notable changes to proteomics-mcp are listed here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **pyteomics 5.** proteomics-mcp requires pyteomics 5.0.2 or newer instead of 4.7. That is the version InstaNovo 1.3 and instanovo-mcp use, so proteomics-mcp and InstaNovo can share one Python environment.
+
 ## [0.2.0] - 2026-10-29
 
 ### Changed
