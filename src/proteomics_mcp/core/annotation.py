@@ -38,6 +38,7 @@ AA_RESIDUE_MASS = {
     "W": 186.079312980,
     "Y": 163.063328575,
     "V": 99.068413945,
+    "U": 150.953636,  # selenocysteine, C3H5NOSe; in the InstaNovo v1.3.0 vocabulary
 }
 
 SIDECHAIN_ION_LOSSES = {

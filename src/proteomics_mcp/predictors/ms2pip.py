@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import re
 import sys
 from copy import deepcopy
 from functools import lru_cache
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
+from proteomics_mcp.adapters.modifications import unimod_mass
 from proteomics_mcp.core.ion_annotation import parse_ion_annotation, parse_ms2pip_ion_type
 from proteomics_mcp.models.schemas import PredictedFragment, PredictedSpectrum
 
@@ -33,6 +35,24 @@ def ms2pip_version() -> str | None:
         return version("ms2pip")
     except PackageNotFoundError:
         return None
+
+
+_N_TERMINAL_GROUP = re.compile(r"^((?:\[[^\]]+\]){2,})-")
+
+
+def _ms2pip_proforma(peptidoform: str) -> str:
+    """Spell a group of N-terminal modifications as one mass delta, which psm_utils can parse.
+
+    InstaNovo v1.3.0 predicts [UNIMOD:5][UNIMOD:385]-PEPTIDEK, which psm_utils rejects; [+25.979265]-PEPTIDEK has the
+    same mass. Predictions keep the peptidoform as given.
+    """
+    match = _N_TERMINAL_GROUP.match(peptidoform)
+    if not match:
+        return peptidoform
+    deltas = [unimod_mass(token) for token in re.findall(r"\[([^\]]+)\]", match.group(1))]
+    if any(delta is None for delta in deltas):
+        return peptidoform
+    return f"[{sum(deltas):+.6f}]-{peptidoform[match.end():]}"
 
 
 def _resolve_ms2pip_model(model: str, precursor_charge: int, max_fragment_charge: int | None) -> str:
@@ -121,7 +141,7 @@ def _predict_fragments_ms2pip_cached(
         raise actionable from exc
     requested_max_fragment_charge = max_fragment_charge
     resolved_model = _resolve_ms2pip_model(model, precursor_charge, max_fragment_charge)
-    result = predict_single(f"{peptidoform}/{precursor_charge}", model=resolved_model)
+    result = predict_single(f"{_ms2pip_proforma(peptidoform)}/{precursor_charge}", model=resolved_model)
     return _predicted_spectrum_from_result(
         result,
         peptidoform,
@@ -172,7 +192,7 @@ def predict_fragments_ms2pip_batch(
     for resolved_model, entries in grouped.items():
         psms = PSMList(
             psm_list=[
-                PSM(peptidoform=Peptidoform(f"{peptidoform}/{precursor_charge}"), spectrum_id=str(index))
+                PSM(peptidoform=Peptidoform(f"{_ms2pip_proforma(peptidoform)}/{precursor_charge}"), spectrum_id=str(index))
                 for index, peptidoform, precursor_charge in entries
             ]
         )

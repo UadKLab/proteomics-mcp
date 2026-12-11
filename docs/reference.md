@@ -50,10 +50,13 @@ Every adapter reads tables the same way: `.csv` is comma-separated; `.tsv`, `.ta
 
 Supported adapters:
 
-- `instanovo`: prediction CSVs of InstaNovo 1.0–1.2: transformer greedy and beam search (`preds`/`log_probs`, `predictions`/`log_probabilities`, `predictions`/`log_probs`), InstaNovo+ with and without refinement (`final_prediction`, `diffusion_predictions`, falling back to `transformer_predictions` where refinement produced nothing), verbose prediction columns, and combined runs. Notes:
+- `instanovo`: prediction CSVs of InstaNovo 1.0–1.3: transformer greedy and beam search (`preds`/`log_probs`, `predictions`/`log_probabilities`, `predictions`/`log_probs`), InstaNovo+ with and without refinement (`final_prediction`, `diffusion_predictions`, falling back to `transformer_predictions` where refinement produced nothing), verbose prediction columns, and combined runs. Notes:
   - For MGF input (and mzML input in InstaNovo 1.0), InstaNovo's `scan_number` column holds the 0-based position of the spectrum in the file. The adapter recognises this (the column contains 0) and stores it as `spectrum_index`, which spectrum lookup uses by position within the run, instead of as a scan number. Convert the same MGF or mzML file with `mgf_to_feather` / `mzml_to_feather`.
   - Confidence is the exponent of the sequence log-probability.
   - Token log-probabilities of legacy beam-search files are aligned to the sequence.
+  - InstaNovo 1.3 predicts ProForma with UNIMOD accessions from a vocabulary of the 20 amino acids, selenocysteine (`U`) and 79 modified residues and N-terminal modifications, including the grouped N-terminal modification `[UNIMOD:5][UNIMOD:385]-PEPTIDEK`. Their masses are built in, so precursor mass errors and annotation don't need the Unimod catalog. MS2PIP receives a grouped N-terminal modification as its total mass, and can't predict peptides with `U`. By default InstaNovo 1.3 never predicts a few rare residues, `U` among them; its [modifications reference](https://instadeepai.github.io/InstaNovo/reference/modifications/) lists them.
+  - In InstaNovo 1.3 refinement runs (`--with-refinement`), `predictions` is the refined peptide and `log_probs` the transformer's log-probability of it. InstaNovo+'s own score stays in `source_columns` as `instanovoplus_prediction_log_probability`, as do `ensemble_agreement` (several `--instanovo-model` checkpoints) and `delta_mass_ppm`.
+  - To predict with InstaNovo 1.3, install it as its [getting-started guide](https://instadeepai.github.io/InstaNovo/tutorials/getting_started/#installation) shows, write the spectra with `export-to-instanovo`, and run `instanovo predict --data-path path/to/spectra.ipc --output-path path/to/predictions.csv`. The default model, `instanovo-v1.3.0`, and the ensemble `instanovo-v1.3.0-seed101`, `-seed102` and `-seed103` download from the [1.3.0 release](https://github.com/instadeepai/InstaNovo/releases/tag/1.3.0); InstaNovo's [prediction guide](https://instadeepai.github.io/InstaNovo/how-to/predicting/) has the options.
 - `casanovo`: Casanovo prediction CSVs (`predictions`). The score column says what the score is; its sign is never used to guess:
   - `log_probs`: a natural-log sequence probability; confidence is its exponent. A `log_probs` column with values above 0 is refused, since those cannot be log-probabilities.
   - `peptide_score` or `search_engine_score[1]` (the mzTab column): Casanovo's own peptide score, kept as `raw_score`. In Casanovo 4.x it is the mean of the amino-acid scores; in 5.x their product, a sequence probability. Up to 5.1, Casanovo subtracts 1 when the peptide does not fit the precursor m/z, so a score below 0 marks a mismatch.
@@ -92,7 +95,7 @@ Recognised modification notations include:
 
 | Source | Examples |
 |---|---|
-| InstaNovo | `M(+15.99)`, `N(+.98)`, `(+42.01)PEPTIDE`, `[UNIMOD:35]` |
+| InstaNovo | `M(+15.99)`, `N(+.98)`, `(+42.01)PEPTIDE`, `[UNIMOD:35]`, `[UNIMOD:5][UNIMOD:385]-PEPTIDEK` |
 | Casanovo | `+42.011PEPM+15.995K` |
 | MaxQuant `Modified sequence` | `_(ac)PEPM(ox)K_`, `_(Acetyl (Protein N-term))PEPM(Oxidation (M))K_` |
 | FragPipe | `Assigned Modifications` such as `N-term(42.0106), 5M(15.9949)`; `Modified Peptide` with total masses (`n[43]PEPTM[147]K`) or deltas |
@@ -112,7 +115,7 @@ Required: a peptide/peptidoform and a spectrum locator (`usi`, `spectrum_id`, or
 - MGF: `mgf-to-feather`, backed by pyteomics.
 - Bruker `.d`: `bruker-d-to-feather`, preferring AlphaTims with an embedded-MGF fallback. For ddaPASEF, `scan_number` is the precursor `Id`, the identifier of each MS2 spectrum (also in `precursor_id` and `spectrum_id`, `<run>:precursor:<Id>`). `mobility` is the reduced ion mobility 1/K0 (V·s/cm²), and `scan_index` is the precursor's mean position on the TIMS scan axis. Precursors without an assigned charge are kept, with an empty `precursor_charge`.
 - USI: `retrieve-usi-spectrum` through a configured provider.
-- InstaNovo export: `export-to-instanovo` writes a normalized IPC or Parquet inference table. With `sequence_column`, spectra without a sequence get a null `sequence` (reported as `sequences_missing`): InstaNovo refuses such a table as annotated data. For a labelled training or evaluation set, pass `drop_unlabelled` (CLI `--drop-unlabelled`) to leave those spectra out (`spectra_dropped_unlabelled`); otherwise load the table as unannotated. Spectra without precursor m/z or charge are left out (`spectra_dropped_without_precursor`).
+- InstaNovo export: `export-to-instanovo` writes a normalized IPC or Parquet inference table. With `sequence_column`, spectra without a sequence get a null `sequence` (reported as `sequences_missing`): InstaNovo refuses such a table as annotated data. For a labelled training or evaluation set, pass `drop_unlabelled` (CLI `--drop-unlabelled`) to leave those spectra out (`spectra_dropped_unlabelled`); otherwise load the table as unannotated. Spectra without precursor m/z or charge are left out (`spectra_dropped_without_precursor`). Retention time, in seconds, is written as `retention_time`, the column InstaNovo 1.3 reads. InstaNovo chooses a reader by file extension and skips an IPC file named `.feather`, so a name that doesn't end in `.ipc` or `.parquet` (matching `--format`) adds a warning.
 
 ### Thermo `.raw` files
 

@@ -283,7 +283,8 @@ def load_spectrum_from_table(
         precursor_mz=float(row["precursor_mz"]) if _present(row.get("precursor_mz")) else None,
         # Missing values read from Feather are NaN, not None: e.g. spectra without an assigned charge (#76)
         precursor_charge=int(row["precursor_charge"]) if _present(row.get("precursor_charge")) else None,
-        rt_seconds=float(row["rt"]) if _present(row.get("rt")) else None,
+        # InstaNovo's own layout, which export_to_instanovo writes, names it retention_time
+        rt_seconds=next((float(row[column]) for column in ("rt", "retention_time") if _present(row.get(column))), None),
         source=str(path),
         metadata=metadata,
     )

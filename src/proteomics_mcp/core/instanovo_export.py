@@ -39,7 +39,7 @@ def export_table_to_instanovo(
         export.to_parquet(output_path, index=False)
     else:
         raise ValueError("output_format must be one of: ipc, parquet")
-    return {
+    result: dict[str, Any] = {
         "input_path": str(input_path),
         "output_path": str(output_path),
         "output_format": output_format,
@@ -52,6 +52,10 @@ def export_table_to_instanovo(
         # written as null, not as a sequence: unlabelled spectra in a labelled export
         "sequences_missing": int(export["sequence"].isna().sum()) if "sequence" in export.columns else None,
     }
+    # InstaNovo picks a reader by extension and skips a file it doesn't recognize, such as IPC named .feather
+    if output_path.suffix.lower() != f".{output_format}":
+        result["warnings"] = [f"InstaNovo reads {output_format} files only with the .{output_format} extension; rename {output_path.name} before predicting."]
+    return result
 
 
 def _build_instanovo_frame(frame: pd.DataFrame, *, sequence_column: str | None = None) -> pd.DataFrame:
@@ -89,8 +93,11 @@ def _build_instanovo_frame(frame: pd.DataFrame, *, sequence_column: str | None =
     else:
         export["spectrum_id"] = generated_ids
 
-    if "rt" in frame.columns:
-        export["rt"] = pd.to_numeric(frame["rt"], errors="coerce")
+    # InstaNovo 1.3.0 reads retention time (seconds) only from retention_time
+    for column in ("rt", "retention_time"):
+        if column in frame.columns:
+            export["retention_time"] = pd.to_numeric(frame[column], errors="coerce")
+            break
 
     export["precursor_mz"] = pd.to_numeric(frame["precursor_mz"], errors="coerce")
     export["precursor_charge"] = pd.to_numeric(frame["precursor_charge"], errors="coerce").astype("Int64")

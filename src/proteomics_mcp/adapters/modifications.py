@@ -58,6 +58,41 @@ UNIMOD_TO_MASS = {
     "UNIMOD:214": 144.102063,
     "UNIMOD:737": 229.162932,
     "UNIMOD:2016": 304.207146,
+    # The rest of the InstaNovo v1.3.0 vocabulary, so its predictions resolve without the Unimod catalog.
+    # A mass shared with an entry above, such as Dehydrated (UNIMOD:23) and UNIMOD:27, resolves to the entry above.
+    "UNIMOD:3": 226.077598,  # Biotin
+    "UNIMOD:6": 58.005479,  # Carboxymethyl
+    "UNIMOD:23": -18.01056468403,  # Dehydrated
+    "UNIMOD:26": 39.994915,  # Pyro-carbamidomethyl
+    "UNIMOD:37": 42.04695,  # Trimethyl
+    "UNIMOD:43": 203.079373,  # HexNAc
+    "UNIMOD:55": 305.068156,  # Glutathione
+    "UNIMOD:58": 56.026215,  # Propionyl
+    "UNIMOD:64": 100.016044,  # Succinyl
+    "UNIMOD:141": 41.026549,  # Amidine
+    "UNIMOD:170": 2.988261,  # Delta:H(-1)N(-1)18O(1)
+    "UNIMOD:188": 6.020129,  # Label:13C(6)
+    "UNIMOD:254": 26.01565,  # Delta:H(2)C(2)
+    "UNIMOD:256": 40.0313,  # Delta:H(4)C(3)
+    "UNIMOD:259": 8.014199,  # Label:13C(6)15N(2)
+    "UNIMOD:267": 10.008269,  # Label:13C(6)15N(4)
+    "UNIMOD:275": 28.990164,  # Nitrosyl
+    "UNIMOD:299": 43.989829,  # Carboxy
+    "UNIMOD:303": 75.998285,  # DeStreak
+    "UNIMOD:312": 119.004099,  # Cysteinyl
+    "UNIMOD:351": 3.994915,  # Trp->Kynurenin
+    "UNIMOD:368": -33.987721,  # Cys->Dha
+    "UNIMOD:382": -33.003705,  # Cys->PyruvicAcid
+    "UNIMOD:403": -15.010899,  # Ser->LacticAcid
+    "UNIMOD:425": 31.989829,  # Dioxidation
+    "UNIMOD:481": 4.025107,  # Label:2H(4)
+    "UNIMOD:747": 86.000394,  # Malonyl
+    "UNIMOD:766": -89.02992,  # Met-loss+Acetyl
+    "UNIMOD:893": 209.018035,  # CarbamidomethylDTT
+    "UNIMOD:1009": 12.0,  # Thiazolidine
+    "UNIMOD:1289": 70.041865,  # Butyryl
+    "UNIMOD:1363": 68.026215,  # Crotonyl
+    "UNIMOD:1870": 52.911464,  # Cation:Fe[III]
 }
 
 UNIMOD_TO_DISPLAY_NAME = {
@@ -78,6 +113,32 @@ UNIMOD_TO_DISPLAY_NAME = {
     "UNIMOD:385": "nh3loss",
     "UNIMOD:737": "tmt",
     "UNIMOD:2016": "tmtpro",
+    "UNIMOD:3": "biotin",
+    "UNIMOD:6": "carboxymethyl",
+    "UNIMOD:23": "dehydrated",
+    "UNIMOD:26": "pyrocam",
+    "UNIMOD:37": "trimethyl",
+    "UNIMOD:43": "hexnac",
+    "UNIMOD:55": "glutathione",
+    "UNIMOD:58": "propionyl",
+    "UNIMOD:64": "succinyl",
+    "UNIMOD:141": "amidine",
+    "UNIMOD:275": "nitrosyl",
+    "UNIMOD:299": "carboxy",
+    "UNIMOD:303": "destreak",
+    "UNIMOD:312": "cysteinyl",
+    "UNIMOD:351": "kynurenin",
+    "UNIMOD:368": "dha",
+    "UNIMOD:382": "pyruvic",
+    "UNIMOD:403": "lactic",
+    "UNIMOD:425": "diox",
+    "UNIMOD:747": "malonyl",
+    "UNIMOD:766": "metloss+acetyl",
+    "UNIMOD:893": "camdtt",
+    "UNIMOD:1009": "thiazolidine",
+    "UNIMOD:1289": "butyryl",
+    "UNIMOD:1363": "crotonyl",
+    "UNIMOD:1870": "fe3",
 }
 
 MASS_MATCH_TOLERANCE = 0.01

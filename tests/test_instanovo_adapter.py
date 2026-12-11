@@ -175,3 +175,76 @@ def test_normalize_peptidoform_to_instanovo_style_maps_named_modifications():
 def test_normalize_peptidoform_to_instanovo_style_resolves_unimod_catalog_entries():
     assert normalize_peptidoform_to_instanovo_style("K[Methyl]PEPTIDE") == "K[UNIMOD:34]PEPTIDE"
     assert normalize_peptidoform_to_instanovo_style("[Formyl]PEPTIDE") == "[UNIMOD:122]-PEPTIDE"
+
+
+# Header of `instanovo predict` 1.3.0 with two beams (five by default).
+V1_3_BEAM_HEADER = (
+    "experiment_name,scan_number,spectrum_id,precursor_mz,precursor_charge,prediction_id,predictions,log_probs,token_log_probs,group,"
+    "predictions_beam_0,predictions_log_probability_beam_0,predictions_token_log_probabilities_beam_0,"
+    "predictions_beam_1,predictions_log_probability_beam_1,predictions_token_log_probabilities_beam_1,"
+    "predictions_tokenised,confidence,predictions_tokenised_beam_0,predictions_tokenised_beam_1,delta_mass_ppm\n"
+)
+
+
+def test_instanovo_1_3_beam_output(tmp_path):
+    path = tmp_path / "v1.3.0.csv"
+    path.write_text(
+        V1_3_BEAM_HEADER
+        + "runA,5125,controllerType=0 controllerNumber=1 scan=5125,629.36,3,0,[UNIMOD:5][UNIMOD:385]-PEPC[UNIMOD:4]UK,-0.6,"
+        '"[-0.1, -0.2, -0.1, -0.05, -0.1, -0.03, -0.02]",no_group,'
+        '[UNIMOD:5][UNIMOD:385]-PEPC[UNIMOD:4]UK,-0.6,"[-0.1, -0.2, -0.1, -0.05, -0.1, -0.03, -0.02]",'
+        'PEPC[UNIMOD:4]UK,-2.0,"[-1.0, -0.5, -0.2, -0.2, -0.1]",'
+        '"[UNIMOD:5][UNIMOD:385], P, E, P, C[UNIMOD:4], U, K",0.5488116360940264,'
+        '"[UNIMOD:5][UNIMOD:385], P, E, P, C[UNIMOD:4], U, K","P, E, P, C[UNIMOD:4], U, K",1.2\n',
+        encoding="utf-8",
+    )
+
+    [candidate] = load_instanovo_predictions(path)
+
+    # A group of N-terminal modifications and selenocysteine are read as written.
+    assert candidate.peptidoform == "[UNIMOD:5][UNIMOD:385]-PEPC[UNIMOD:4]UK"
+    assert candidate.experiment_name == "runA"
+    assert candidate.scan_number == 5125
+    assert abs(candidate.confidence - 0.5488116360940264) < 1e-12
+    assert abs(candidate.next_beam - math.exp(-2.0)) < 1e-12
+    assert candidate.source_columns["delta_mass_ppm"] == 1.2
+
+
+def test_instanovo_1_3_ensemble_agreement_is_kept(tmp_path):
+    path = tmp_path / "ensemble.csv"
+    path.write_text(
+        "experiment_name,scan_number,predictions,log_probs,token_log_probs,predictions_tokenised,confidence,ensemble_agreement\n"
+        'runA,7,PEPTIDEK,-0.1,"[-0.01, -0.02, -0.01, -0.02, -0.01, -0.01, -0.01, -0.01]","P, E, P, T, I, D, E, K",0.9048374180359595,3\n',
+        encoding="utf-8",
+    )
+
+    [candidate] = load_instanovo_predictions(path)
+
+    assert abs(candidate.confidence - math.exp(-0.1)) < 1e-12
+    assert candidate.source_columns["ensemble_agreement"] == 3
+
+
+def test_instanovo_1_3_refinement_reports_the_refined_peptide(tmp_path):
+    path = tmp_path / "refined.csv"
+    path.write_text(
+        "experiment_name,scan_number,spectrum_id,precursor_mz,precursor_charge,prediction_id,predictions,log_probs,token_log_probs,group,"
+        "instanovo_predictions,instanovo_prediction_log_probability,instanovo_predictions_beam_0,instanovo_predictions_log_probability_beam_0,"
+        "instanovoplus_predictions,instanovoplus_prediction_log_probability,instanovoplus_unrefined_predictions,"
+        "predictions_tokenised,confidence,instanovo_predictions_tokenised,instanovoplus_predictions_tokenised,delta_mass_ppm\n"
+        "runA,12,runA:12,500.2,2,0,KVEVPQGGK,-2.0,,no_group,PEEVPDGGK,-1.5,PEEVPDGGK,-1.5,KVEVPQGGK,-0.5,PEEVPDGGK,"
+        '"K, V, E, V, P, Q, G, G, K",0.1353352832366127,"P, E, E, V, P, D, G, G, K","K, V, E, V, P, Q, G, G, K",0.4\n',
+        encoding="utf-8",
+    )
+
+    [candidate] = load_instanovo_predictions(path)
+
+    # In 1.3, predictions is the refined peptide and log_probs the transformer's log-probability of it.
+    assert candidate.peptidoform == "KVEVPQGGK"
+    assert candidate.raw_score == -2.0
+    assert abs(candidate.confidence - math.exp(-2.0)) < 1e-12
+    assert candidate.source_columns["instanovoplus_prediction_log_probability"] == -0.5
+
+
+def test_normalize_groups_n_terminal_modifications_behind_one_hyphen():
+    assert normalize_peptidoform_to_instanovo_style("[UNIMOD:5][UNIMOD:385]PEPTIDEK") == "[UNIMOD:5][UNIMOD:385]-PEPTIDEK"
+    assert normalize_peptidoform_to_instanovo_style("[UNIMOD:5][UNIMOD:385]-PEPTIDEK") == "[UNIMOD:5][UNIMOD:385]-PEPTIDEK"

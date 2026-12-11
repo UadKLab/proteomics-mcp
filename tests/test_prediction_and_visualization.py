@@ -22,6 +22,7 @@ from proteomics_mcp.models.schemas import CandidatePSM, ObservedSpectrum, Predic
 from proteomics_mcp.predictors.mock import mock_predicted_spectrum
 from proteomics_mcp.predictors.ms2pip import (
     MissingOpenMPError,
+    _ms2pip_proforma,
     _predict_fragments_ms2pip_cached,
     predict_fragments_ms2pip,
     predict_fragments_ms2pip_batch,
@@ -144,6 +145,30 @@ def test_ms2pip_batch_wrapper_retains_request_order():
     assert [prediction.peptidoform for prediction in predictions] == ["PEPTIDE", "PEPTIDER"]
     assert [prediction.precursor_charge for prediction in predictions] == [2, 3]
     assert max(fragment.charge for fragment in predictions[1].fragments) == 2
+
+
+def test_ms2pip_gets_grouped_n_terminal_modifications_as_one_mass():
+    # psm_utils can't parse InstaNovo 1.3's [UNIMOD:5][UNIMOD:385]-PEPTIDEK: Carbamyl 43.005813 + Ammonia-loss -17.026549
+    assert _ms2pip_proforma("[UNIMOD:5][UNIMOD:385]-PEPTIDEK") == "[+25.979264]-PEPTIDEK"
+    assert _ms2pip_proforma("[UNIMOD:1]-PEPTIDEK") == "[UNIMOD:1]-PEPTIDEK"
+    assert _ms2pip_proforma("PEPTIDEK") == "PEPTIDEK"
+
+
+@pytest.mark.network
+@pytest.mark.usefixtures("ms2pip_runtime")
+def test_ms2pip_predicts_grouped_n_terminal_modifications():
+    try:
+        import ms2pip  # noqa: F401
+    except ImportError:
+        return
+
+    single = predict_fragments_ms2pip("[UNIMOD:5][UNIMOD:385]-PEPTIDEK", 2, model="HCD")
+    batch = predict_fragments_ms2pip_batch([("[UNIMOD:5][UNIMOD:385]-PEPTIDEK", 2), ("PEPTIDEK", 2)], model="HCD", processes=1)
+
+    # Predictions keep InstaNovo's spelling
+    assert single.peptidoform == "[UNIMOD:5][UNIMOD:385]-PEPTIDEK"
+    assert single.fragments
+    assert [prediction.peptidoform for prediction in batch] == ["[UNIMOD:5][UNIMOD:385]-PEPTIDEK", "PEPTIDEK"]
 
 
 def test_render_html_contains_plotly_download_config(tmp_path):
