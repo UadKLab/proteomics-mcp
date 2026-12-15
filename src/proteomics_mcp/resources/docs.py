@@ -41,11 +41,16 @@ Spectrum-level metrics:
 - precursor_isotope_error
 - precursor_mass_error_corrected_ppm
 - precursor_mass_error_corrected_da
+- engine_precursor_isotope_error
+- engine_precursor_mass_error_ppm
 
 precursor_mass_error_* is the observed minus the theoretical monoisotopic precursor m/z. The theoretical mass includes
 every residue and terminal modification; it is null when a modification cannot be resolved. precursor_isotope_error
-(0, 1 or 2) is the 13C isotope peak closest to the observed m/z, and precursor_mass_error_corrected_* is the error
-relative to that peak.
+(0 to 3) is the 13C isotope peak closest to the observed m/z, and precursor_mass_error_corrected_* is the error
+relative to that peak. The observed m/z is the spectrum's precursor m/z, for every engine; the
+candidate's is used only when the spectrum has none. engine_precursor_isotope_error and engine_precursor_mass_error_ppm
+are the same from the candidate's precursor m/z as the identification table reports it, recalibrated by MaxQuant,
+FragPipe and Proteome Discoverer: the engine's own error.
 
 The profile preserves the sidecar-style formulas where practical while normalizing all outputs into SpectrumMetricResult.
 
@@ -224,8 +229,10 @@ Score-aware dashboards are typically produced through build-prediction-batch -> 
 
 The MCP exposes:
 - mzml_to_feather: convert mzML spectra to Feather through pyOpenMS
+- thermo_raw_to_mzml: convert a Thermo `.raw` file to mzML with ThermoRawFileParser, which the user installs separately (on PATH or in $PROTEOMICS_MCP_THERMORAWFILEPARSER); no Thermo libraries are bundled. The result records the converter's version and command
+- thermo_raw_to_feather: the same, then mzml_to_feather on the mzML, which is kept
 - mgf_to_feather: convert MGF spectra to Feather through pyteomics
 - bruker_d_to_feather: convert a Bruker `.d` directory to Feather, preferring AlphaTims direct extraction and otherwise using an explicit `ProteinAnalysisResults.mgf` fallback when that export is present
 
-All three converters produce a semi-wide Feather table with one row per spectrum and fields such as source_file/source_name, spectrum_id, scan_number, precursor_mz, precursor_charge, mz_array, intensity_array, retention time when available, and converter-specific metadata.""",
+The Feather converters produce a semi-wide table with one row per spectrum and fields such as source_file/source_name, spectrum_id, scan_number, precursor_mz, precursor_charge, mz_array, intensity_array, retention time when available, and converter-specific metadata.""",
 }
