@@ -4,6 +4,10 @@ All notable changes to proteomics-mcp are listed here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **Test coverage in CI** ([#166](https://github.com/UadKLab/proteomics-mcp/issues/166)): the Ubuntu / Python 3.12 test job measures line and branch coverage of the installed package, writes the per-module report to the job summary and fails below `fail_under` (84%; the suite is at 84.6%). `pytest-cov` is in the `dev` extra, so `uv run pytest --cov` measures the same locally.
+
 ## [0.2.0] - 2026-10-29
 
 ### Changed

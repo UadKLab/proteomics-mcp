@@ -27,3 +27,8 @@ data/
 presentation/
 validation/engine_scores/out/
 !validation/engine_scores/data/
+
+# pytest --cov (#166)
+.coverage
+.coverage.*
+htmlcov/
