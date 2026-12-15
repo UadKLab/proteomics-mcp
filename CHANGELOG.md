@@ -7,6 +7,12 @@ All notable changes to proteomics-mcp are listed here. The format follows [Keep 
 ### Added
 
 - **Tutorial: an agent session, from download to figure** ([#183](https://github.com/UadKLab/proteomics-mcp/issues/183)). One analysis with an agent on public data, the S. brodae tables of the manuscript's Zenodo supplement, with single spectra from PRIDE: table overviews and a dashboard, Casanovo's agreement with Proteome Discoverer and a confidence cut-off, one disagreement settled on its spectrum with MS2PIP and Prosit, a publication figure and a written report. Every number was checked against 0.2.0. The client setup page gains Gemini CLI and the Codex tool timeout, and the prompting tips move to the prompt-examples overview.
+- **Test coverage in CI** ([#166](https://github.com/UadKLab/proteomics-mcp/issues/166)): the Ubuntu / Python 3.12 test job measures line and branch coverage of the installed package, writes the per-module report to the job summary and fails below `fail_under` (88%). After a push to `main`, the documentation site publishes the total as the README's coverage badge; the site now deploys once the tests have passed on `main`. `pytest-cov` is in the `dev` extra, so `uv run pytest --cov` measures the same locally.
+- **Tests for the least-covered code** ([#166](https://github.com/UadKLab/proteomics-mcp/issues/166)): the Bruker `.d` conversion against a stand-in AlphaTims reader, Koina request building and response parsing, Unimod catalogue lookups against a stand-in catalogue, FragPipe spectrum names and mass tokens, the generic adapter's score types, precursor-related ions, and every MCP tool passing each of its arguments on to the function behind it. Coverage of the suite goes from 84.6% to 88.7% (lines 88.2% → 91.8%, branches 74.7% → 80.0%).
+
+### Fixed
+
+- **`method://spectrum_conversion_v1` is served:** the resource describing the spectrum converters was in the documentation table but never registered with the MCP server, so clients could not read it ([#166](https://github.com/UadKLab/proteomics-mcp/issues/166)).
 
 ## [0.2.0] - 2026-10-29
 

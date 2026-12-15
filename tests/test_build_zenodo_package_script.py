@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import subprocess
 import zipfile
 from pathlib import Path, PureWindowsPath
 
@@ -20,6 +21,30 @@ def script():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+SUMMARY = {"comet_high_res": {"engine": "Comet 2026.01.1", "spectra": "high_res", "psms": 3, "decoy_psms": 1, "exact": 3,
+                              "within_tolerance": 3, "tolerance": 0.001, "max_difference": 0.0, "not_scored": 0}}
+
+
+def _fake_validate(returncode: int = 0):
+    """validate.py's outputs without running it (the real run is tests/test_engine_reference_scores.py's business)."""
+
+    def run(out: Path) -> subprocess.CompletedProcess:
+        if returncode == 0:
+            (out / "comparison.tsv").write_text("run\ttitle\n")
+            (out / "summary.json").write_text(json.dumps(SUMMARY))
+            (out / "agreement.png").write_bytes(b"png")
+            (out / "agreement.pdf").write_bytes(b"pdf")
+            (out / "high_res.mgf").write_text("BEGIN IONS\nEND IONS\n")
+        return subprocess.CompletedProcess(["validate.py"], returncode, "", "FAIL comet_high_res" if returncode else "")
+
+    return run
+
+
+@pytest.fixture(autouse=True)
+def _no_validation_run(script, monkeypatch):
+    monkeypatch.setattr(script, "run_validate", _fake_validate())
 
 
 def _deposit(tmp_path: Path) -> Path:
@@ -114,3 +139,108 @@ def test_home_directory_is_hidden_as_written_on_windows(script, monkeypatch):
     monkeypatch.setattr(script.Path, "home", lambda: PureWindowsPath(r"C:\Users\me"))
     text = json.dumps({"cwd": r"C:\Users\me\pmcp", "posix": "C:/Users/me/pmcp"}) + "\n" + r"C:\Users\me\pmcp"
     assert "Users" not in script.sanitized(text)
+
+
+@pytest.mark.parametrize(("platform", "noted"), [("macOS-15.6-arm64-arm-64bit", True), ("Linux-6.8.0-x86_64-with-glibc2.39", False)])
+def test_provenance_notes_the_macos_openmp_runtime_and_the_packaging_commit(script, platform, noted):
+    figures = {"package": {"proteomics-mcp": "0.2.0"}, "git": {"describe": "v0.2.0", "sha": "abc", "dirty": False}, "ms2pip": "4.1.2",
+               "python": "3.12.13", "platform": platform, "command": "uv run python scripts/regenerate_figures.py"}
+    provenance = script.provenance_markdown(figures, "0.2.0", "uv run python scripts/build_zenodo_package.py",
+                                            {"describe": "v0.2.0-3-gdef", "sha": "def", "dirty": False})
+    assert ("bundled with pyOpenMS" in provenance and "OpenMP Error #15" in provenance) is noted
+    assert "**Packaging:** `scripts/build_zenodo_package.py` at `v0.2.0-3-gdef` (commit `def`)." in provenance
+    assert "proteomics-mcp **0.2.0**, built from the tag `v0.2.0`" in provenance
+
+
+def test_package_adds_the_engine_score_validation(script, tmp_path, monkeypatch):
+    """#154: the validation's comparison, summary, plots, versions.json and the commands to rerun it go into validation/."""
+    archive = _deposit(tmp_path)
+    monkeypatch.setattr(script, "ZENODO_MD5", hashlib.md5(archive.read_bytes()).hexdigest())
+    out = tmp_path / "package"
+    assert script.main(["--figures", str(_figures(tmp_path)), "--zenodo-zip", str(archive), "--out", str(out)]) == 0
+
+    validation = out / "supplement" / "validation"
+    assert sorted(p.name for p in validation.iterdir()) == ["README.md", "agreement.pdf", "agreement.png", "comparison.tsv", "summary.json",
+                                                            "versions.json"]
+    versions = json.loads((validation / "versions.json").read_text())
+    assert versions == json.loads((script.VALIDATION / "golden" / "versions.json").read_text())
+    assert "@sha256:" in versions["comet_image"] and "comet_high_res.params" in versions["inputs_sha256"]
+    readme = (validation / "README.md").read_text()
+    assert "3 of 3 PSMs are equal" in readme and "git switch --detach v0.2.0" in readme
+    assert f"docker pull {versions['comet_image']}" in readme and "validate.py --run-engines --out out" in readme
+    changes = (out / "supplement" / "CHANGES.md").read_text()
+    added = changes.split("## Added")[1].split("\n## ")[0]
+    assert "`validation/README.md`" in added and "`validation/versions.json`" in added and "#154" in added
+    assert "Engine-score validation outputs" not in changes  # no longer pending
+    assert "**Engine-score validation:** `validation/`" in (out / "supplement" / "PROVENANCE.md").read_text()
+    listed = {line.split("  ", 1)[1] for line in (out / "supplement" / "MANIFEST.sha256").read_text().splitlines()}
+    assert "validation/comparison.tsv" in listed
+
+
+def test_package_stops_when_the_validation_fails(script, tmp_path, monkeypatch):
+    archive = _deposit(tmp_path)
+    monkeypatch.setattr(script, "ZENODO_MD5", hashlib.md5(archive.read_bytes()).hexdigest())
+    monkeypatch.setattr(script, "run_validate", _fake_validate(returncode=1))
+    out = tmp_path / "package"
+    assert script.main(["--figures", str(_figures(tmp_path)), "--zenodo-zip", str(archive), "--out", str(out)]) == 5
+    assert not (out / "supplement" / "MANIFEST.sha256").exists()
+
+
+def _tables_run(tmp_path: Path, figures: Path, *, source: str = "s" * 64, passed: bool = True) -> Path:
+    """A regenerate_figures.py --supplementary-tables run whose tables are the figures run's."""
+    run = tmp_path / "tables"
+    (run / "deposit/figure_assets/pdfs").mkdir(parents=True)
+    tables = {}
+    for name, n, html in (("Suppl_figure3", 3, "psm"), ("Suppl_figure4", 4, "peptide")):
+        (run / f"deposit/figure_assets/pdfs/{name}.pdf").write_text(f"new {name}")
+        rel = f"figure_assets/interactive/Supplementary_Figure_{n}_fragpipe_scored_{html}_table.html"
+        (figures / "deposit" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (figures / "deposit" / rel).write_text(f"table {n}")
+        tables[name] = {"html": rel, "html_sha256": hashlib.sha256(f"table {n}".encode()).hexdigest(), "header": f"{n} rows, {n} columns"}
+    manifest = {"mode": "supplementary-tables", "package": {"source_sha256": source}, "git": {"describe": "v0.2.0-9-gfff", "sha": "fff"},
+                "ms2pip": "4.1.2", "source_of": {"tag": "v0.2.0", "sha256": source, "equal": True}, "tables": tables,
+                "verification": {"problems": [], "passed": passed}}
+    (run / "manifest.json").write_text(json.dumps(manifest))
+    return run
+
+
+def test_package_takes_supplementary_figures_3_and_4_from_a_tables_run(script, tmp_path, monkeypatch):
+    archive = _deposit(tmp_path)
+    with zipfile.ZipFile(archive, "a") as bundle:
+        bundle.writestr("supplement/figure_assets/pdfs/Suppl_figure3.pdf", "old picture 3")
+        bundle.writestr("supplement/figure_assets/pdfs/Suppl_figure4.pdf", "old picture 4")
+    monkeypatch.setattr(script, "ZENODO_MD5", hashlib.md5(archive.read_bytes()).hexdigest())
+    figures = _figures(tmp_path)
+    manifest = json.loads((figures / "manifest.json").read_text())
+    manifest["package"]["source_sha256"] = "s" * 64
+    (figures / "manifest.json").write_text(json.dumps(manifest))
+    out = tmp_path / "package"
+    assert script.main(["--figures", str(figures), "--zenodo-zip", str(archive), "--out", str(out),
+                        "--supplementary-tables", str(_tables_run(tmp_path, figures))]) == 0
+
+    supplement = out / "supplement"
+    assert (supplement / "figure_assets/pdfs/Suppl_figure4.pdf").read_text() == "new Suppl_figure4"
+    changes = (supplement / "CHANGES.md").read_text()
+    regenerated = changes.split("## Regenerated (content changed)")[1].split("\n## ")[0]
+    assert "`figure_assets/pdfs/Suppl_figure3.pdf` | screenshot of the 0.2.0 interactive PSM table" in regenerated
+    assert "`figure_assets/pdfs/Suppl_figure4.pdf`" in regenerated and "62 columns" in regenerated
+    assert "Suppl_figure4.pdf" not in changes.split("## Not regenerated")[1].split("\n## ")[0]
+    assert (supplement / "regeneration/supplementary_tables_manifest.json").is_file()
+    provenance = (supplement / "PROVENANCE.md").read_text()
+    assert "**Supplementary Figures 3 and 4:**" in provenance and "(3 rows, 3 columns; 4 rows, 4 columns)" in provenance
+    assert "at `v0.2.0-9-gfff` (commit `fff`)" in provenance and f"identical to `v0.2.0` (sha256 `{'s' * 64}`)" in provenance
+
+
+@pytest.mark.parametrize("problem", ["source", "failed", "table"])
+def test_package_refuses_a_tables_run_that_does_not_fit(script, tmp_path, monkeypatch, problem):
+    archive = _deposit(tmp_path)
+    monkeypatch.setattr(script, "ZENODO_MD5", hashlib.md5(archive.read_bytes()).hexdigest())
+    figures = _figures(tmp_path)
+    manifest = json.loads((figures / "manifest.json").read_text())
+    manifest["package"]["source_sha256"] = "s" * 64
+    (figures / "manifest.json").write_text(json.dumps(manifest))
+    run = _tables_run(tmp_path, figures, source="t" * 64 if problem == "source" else "s" * 64, passed=problem != "failed")
+    if problem == "table":
+        (figures / "deposit/figure_assets/interactive/Supplementary_Figure_4_fragpipe_scored_peptide_table.html").write_text("other table")
+    assert script.main(["--figures", str(figures), "--zenodo-zip", str(archive), "--out", str(tmp_path / "package"),
+                        "--supplementary-tables", str(run)]) == 6
