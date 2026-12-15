@@ -63,7 +63,15 @@ from proteomics_mcp.core.sdrf import load_sdrf_summary, retrieve_pride_sdrf
 from proteomics_mcp.core.scoring import score_candidate_spectrum
 from proteomics_mcp.core.runs import SPECTRA_RUN_COLUMNS, candidate_run, run_name, spectra_run_names
 from proteomics_mcp.core.acquisition import normalized_collision_energy
-from proteomics_mcp.core.spectrum_loader import bruker_d_to_feather, load_spectrum_from_table, mgf_to_feather, mzml_to_feather, retrieve_spectrum_from_usi
+from proteomics_mcp.core.spectrum_loader import (
+    bruker_d_to_feather,
+    load_spectrum_from_table,
+    mgf_to_feather,
+    mzml_to_feather,
+    retrieve_spectrum_from_usi,
+    thermo_raw_to_feather,
+    thermo_raw_to_mzml,
+)
 from proteomics_mcp.core.visualization import (
     build_spectrum_payload,
     render_annotated_observed_spectrum_html,
@@ -147,6 +155,8 @@ def summarize_score_metrics_tool(score_result: dict[str, Any]) -> dict[str, Any]
             "precursor_isotope_error": score_result.get("precursor_isotope_error"),
             "precursor_mass_error_corrected_ppm": score_result.get("precursor_mass_error_corrected_ppm"),
             "precursor_mass_error_corrected_da": score_result.get("precursor_mass_error_corrected_da"),
+            "engine_precursor_isotope_error": score_result.get("engine_precursor_isotope_error"),
+            "engine_precursor_mass_error_ppm": score_result.get("engine_precursor_mass_error_ppm"),
         },
         "candidate": {
             "candidate_id": candidate.get("candidate_id"),
@@ -794,7 +804,7 @@ def bin_numeric_field_tool(
     group_by: str | None = None,
     bin_edges: list[float] | None = None,
     bin_count: int | None = None,
-    value_range: tuple[float, float] | None = None,
+    value_range: tuple[float | None, float | None] | None = None,
     weight_field: str | None = None,
     limit: int | None = None,
     **adapter_options: Any,
@@ -1801,6 +1811,8 @@ def score_from_prediction_batch_tool(
                     "precursor_isotope_error": result.precursor_isotope_error,
                     "precursor_mass_error_corrected_ppm": result.precursor_mass_error_corrected_ppm,
                     "precursor_mass_error_corrected_da": result.precursor_mass_error_corrected_da,
+                    "engine_precursor_isotope_error": result.engine_precursor_isotope_error,
+                    "engine_precursor_mass_error_ppm": result.engine_precursor_mass_error_ppm,
                     "fragmentation_method": acquisition_summary.get("fragmentation_method"),
                     "isolation_target_mz": acquisition_summary.get("isolation_target_mz"),
                     "retention_time_seconds": acquisition_summary.get("retention_time_seconds"),
@@ -1894,7 +1906,7 @@ def score_from_prediction_batch_tool(
             "match_quality": ["spectral_angle", "cosine_similarity", "pearson_correlation", "xcorr", "hyperscore"],
             "predicted_match_evidence": ["matched_ion_count", "total_predicted_ions", "matched_ion_fraction", "explained_intensity_fraction"],
             "observed_annotation_evidence": ["precursor_signal_fraction", "annotated_peak_count", "ion_type_counts", "annotated_intensity_fraction"],
-            "mass_error": ["fragment_mass_error_mean_ppm", "fragment_mass_error_abs_mean_ppm", "fragment_mass_error_mean_da", "fragment_mass_error_abs_mean_da", "precursor_mass_error_ppm", "precursor_mass_error_da", "precursor_isotope_error", "precursor_mass_error_corrected_ppm", "precursor_mass_error_corrected_da"],
+            "mass_error": ["fragment_mass_error_mean_ppm", "fragment_mass_error_abs_mean_ppm", "fragment_mass_error_mean_da", "fragment_mass_error_abs_mean_da", "precursor_mass_error_ppm", "precursor_mass_error_da", "precursor_isotope_error", "precursor_mass_error_corrected_ppm", "precursor_mass_error_corrected_da", "engine_precursor_isotope_error", "engine_precursor_mass_error_ppm"],
         },
         "output_files": output_files,
     }
@@ -2092,6 +2104,38 @@ def retrieve_pride_sdrf_tool(project_accession: str, timeout_seconds: float = 20
 
 def mzml_to_feather_tool(mzml_path: str, output_path: str, ms_level: int = 2) -> dict[str, Any]:
     return mzml_to_feather(mzml_path, output_path, ms_level=ms_level)
+
+
+def thermo_raw_to_mzml_tool(
+    raw_path: str,
+    output_path: str,
+    parser_executable: str | None = None,
+    parser_arguments: list[str] | None = None,
+    timeout_seconds: float = 3600.0,
+) -> dict[str, Any]:
+    return thermo_raw_to_mzml(
+        raw_path, output_path, parser_executable=parser_executable, parser_arguments=parser_arguments, timeout_seconds=timeout_seconds
+    )
+
+
+def thermo_raw_to_feather_tool(
+    raw_path: str,
+    output_path: str,
+    mzml_output_path: str | None = None,
+    ms_level: int = 2,
+    parser_executable: str | None = None,
+    parser_arguments: list[str] | None = None,
+    timeout_seconds: float = 3600.0,
+) -> dict[str, Any]:
+    return thermo_raw_to_feather(
+        raw_path,
+        output_path,
+        mzml_output_path=mzml_output_path,
+        ms_level=ms_level,
+        parser_executable=parser_executable,
+        parser_arguments=parser_arguments,
+        timeout_seconds=timeout_seconds,
+    )
 
 
 def mgf_to_feather_tool(mgf_path: str, output_path: str) -> dict[str, Any]:
@@ -2368,6 +2412,8 @@ def score_candidates_tool(
                     "precursor_isotope_error": result.precursor_isotope_error,
                     "precursor_mass_error_corrected_ppm": result.precursor_mass_error_corrected_ppm,
                     "precursor_mass_error_corrected_da": result.precursor_mass_error_corrected_da,
+                    "engine_precursor_isotope_error": result.engine_precursor_isotope_error,
+                    "engine_precursor_mass_error_ppm": result.engine_precursor_mass_error_ppm,
                     "fragmentation_method": acquisition_summary.get("fragmentation_method"),
                     "isolation_target_mz": acquisition_summary.get("isolation_target_mz"),
                     "retention_time_seconds": acquisition_summary.get("retention_time_seconds"),
@@ -2462,6 +2508,8 @@ def score_candidates_tool(
                 "precursor_isotope_error",
                 "precursor_mass_error_corrected_ppm",
                 "precursor_mass_error_corrected_da",
+                "engine_precursor_isotope_error",
+                "engine_precursor_mass_error_ppm",
             ],
             "candidate": [
                 "confidence",

@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+import pytest
 
 from proteomics_mcp.core.dataset import (
     build_dashboard_summary,
@@ -1300,3 +1302,90 @@ def test_dashboard_and_accuracy_html_escape_untrusted_strings(tmp_path):
     html = render_prediction_accuracy_html(result, title=IMG_ONERROR, output_path=tmp_path / "accuracy.html")
     _assert_no_injected_markup(html)
     assert "<title>&lt;img src=x" in html
+
+
+def test_binning_counts_the_maximum_when_the_range_comes_from_the_data():
+    """The last bin is closed when the edges come from the data (numpy.histogram's convention): before, the values at
+    the maximum fell outside every half-open bin, e.g. 1 of 100 PSMs in the Figure 4 spectral-angle histogram."""
+    frame = pd.DataFrame({"value": [0.1, 0.3, 0.7]})
+    binned = bin_numeric_distribution(frame, field="value", bin_count=20)
+    assert sum(row["count"] for row in binned["bins"]) == 3
+    assert binned["bin_edges"][-1] == 0.7 and binned["bins"][-1]["count"] == 1
+
+    figure4_extremes = pd.DataFrame({"value": [0.2025552246253021, 0.9617314508392228]})
+    assert sum(row["count"] for row in bin_numeric_distribution(figure4_extremes, field="value", bin_count=20)["bins"]) == 2
+
+    ties = pd.DataFrame({"value": [0.5, 1.0, 1.0, 1.0]})  # e.g. many PSMs with matched fraction 1.0
+    assert bin_numeric_distribution(ties, field="value", bin_count=10)["bins"][-1]["count"] == 3
+    assert bin_numeric_distribution(ties, field="value", bin_count=10, value_range=(0.0, 1.0))["bins"][-1]["count"] == 3
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_binning_counts_every_finite_value(seed):
+    rng = np.random.default_rng(seed)
+    values = np.concatenate([rng.normal(size=200) * rng.uniform(1e-6, 1e6), [np.nan, np.inf, -np.inf]])
+    frame = pd.DataFrame({"x": values, "y": rng.uniform(0.0, 1.0, size=len(values))})
+    finite = int(np.isfinite(values).sum())
+    binned = bin_numeric_distribution(frame.replace([np.inf, -np.inf], np.nan), field="x", bin_count=int(rng.integers(1, 40)))
+    assert sum(row["count"] for row in binned["bins"]) == finite
+    cells = bin_2d_numeric_distribution(frame.replace([np.inf, -np.inf], np.nan), x_field="x", y_field="y", x_bin_count=7, y_bin_count=5)["cells"]
+    assert sum(cell["count"] for cell in cells) == finite
+
+
+def test_explicit_bin_edges_stay_half_open():
+    frame = pd.DataFrame({"value": [1.0, 2.0, 3.0]})
+    binned = bin_numeric_distribution(frame, field="value", bin_edges=[1.0, 2.0, 3.0])
+    assert [row["count"] for row in binned["bins"]] == [1, 1]  # 3.0 is outside [2, 3): the caller chose the edges
+
+
+# A range given at one end only takes the other from the data (#175)
+
+
+@pytest.mark.parametrize(
+    ("value_range", "edges"),
+    [
+        ((0.0, None), (0.0, 0.7)),
+        ((None, 1.0), (0.1, 1.0)),
+        ((0.0, 1.0), (0.0, 1.0)),
+        (None, (0.1, 0.7)),
+    ],
+)
+def test_a_one_sided_range_takes_the_other_end_from_the_data(value_range, edges):
+    frame = pd.DataFrame({"value": [0.1, 0.3, 0.7]})
+
+    binned = bin_numeric_distribution(frame, field="value", bin_count=4, value_range=value_range)
+
+    assert (binned["bin_edges"][0], binned["bin_edges"][-1]) == pytest.approx(edges)
+    assert sum(row["count"] for row in binned["bins"]) == 3
+
+
+@pytest.mark.parametrize(("value_range", "message"), [((0.9, None), "start at 0.9 and end at 0.7"), ((0.5, 0.2), "start at 0.5 and end at 0.2"), ((0.0,), "must be \\[minimum, maximum\\]")])
+def test_a_range_that_cannot_be_binned_is_refused(value_range, message):
+    frame = pd.DataFrame({"value": [0.1, 0.3, 0.7]})
+
+    with pytest.raises(ValueError, match=message):
+        bin_numeric_distribution(frame, field="value", bin_count=4, value_range=value_range)
+
+
+def test_range_min_alone_reaches_the_bins_through_mcp_and_the_cli(tmp_path, capsys):
+    import asyncio
+
+    from proteomics_mcp.cli import main
+    from proteomics_mcp.server import mcp
+
+    path = tmp_path / "preds.csv"
+    pd.DataFrame({"scan_number": [1, 2, 3], "preds": ["PEPTIDEK"] * 3, "log_probs": [-0.1, -0.2, -0.3],
+                  "precursor_mz": [450.0, 500.0, 550.0]}).to_csv(path, index=False)
+
+    async def call():
+        from mcp import Client
+
+        async with Client(mcp) as client:
+            return await client.call_tool("bin_numeric_field", {"path": str(path), "field": "precursor_mz", "bin_count": 4, "range_min": 400.0})
+
+    result = asyncio.run(call())
+    assert not result.is_error, result.content[0].text
+    assert json.loads(result.content[0].text)["bin_edges"] == [400.0, 437.5, 475.0, 512.5, 550.0]
+
+    main(["bin-numeric-field", "--path", str(path), "--field", "precursor_mz", "--bin-count", "4", "--range-json", "[null, 600]"])
+    assert json.loads(capsys.readouterr().out)["bin_edges"] == [450.0, 487.5, 525.0, 562.5, 600.0]
