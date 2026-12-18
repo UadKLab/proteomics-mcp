@@ -795,7 +795,9 @@ if MCPServer is not None:
 
     @mcp.tool()
     def retrieve_usi_spectrum(usi: str, backend: str = "pride", timeout_seconds: float = 15.0) -> dict[str, Any]:
-        """Retrieve one observed spectrum from a USI provider and normalize it into the local observed-spectrum schema."""
+        """Retrieve one observed spectrum from a USI provider and normalize it into the local observed-spectrum schema.
+
+        Fails with an error naming the USI and the MS level when the provider returns a spectrum that is not MS2."""
         return retrieve_usi_spectrum_tool(usi, backend, timeout_seconds)
 
     @mcp.tool()

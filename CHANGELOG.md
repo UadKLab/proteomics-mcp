@@ -12,6 +12,7 @@ All notable changes to proteomics-mcp are listed here. The format follows [Keep 
 ### Fixed
 
 - **`method://spectrum_conversion_v1` is served:** the resource describing the spectrum converters was in the documentation table but never registered with the MCP server, so clients could not read it ([#166](https://github.com/UadKLab/proteomics-mcp/issues/166)).
+- **`retrieve_usi_spectrum` refuses a spectrum that is not MS2** ([#211](https://github.com/UadKLab/proteomics-mcp/issues/211)): when the provider states another MS level (PROXI `MS:1000511`), the tool now fails with an error naming the USI and the level found, instead of returning the spectrum to be scored against a peptide. PRIDE currently serves MS1 scans for several MS2 USIs of PXD044934. Providers that state no MS level are accepted as before.
 
 ## [0.2.0] - 2026-10-29
 
