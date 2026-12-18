@@ -85,9 +85,20 @@ Per dataset, family set and tolerance, the results are:
 - **Fragment mass error**: the ppm errors of the correct sequence's monoisotopic b and y matches at 0.05 Da (set B).
   This shows how well calibrated the spectra are, and so how narrow a tolerance can be.
 
-**Recommendation rule:** a setting qualifies when every dataset keeps at least 95% of its matches above chance
-(correct − shuffled, pooled). The comparison is with the 0.2.0 default: all families at 0.05 Da. Of the qualifying
-settings, the one with the lowest worst-case random-match rate across datasets is recommended.
+**Decision for #202: 20 ppm with ion families a, b, y, immonium and precursor.** The tolerance stays adjustable.
+
+20 ppm has almost the same random-match rate as 10 ppm: 18–33% against 15–32% across the five datasets, and 59–74% under
+the 0.2.0 default. It is also robust to spectra calibrated less well than most of these. The Arabidopsis fragment
+errors spread to about ±18 ppm (central 95%), and at 5 ppm that dataset keeps only 88% of its matches above chance.
+
+**Recommendation rule** (the script applies it; `recommendation.json` says whether it agrees with the decision): a
+setting qualifies when it meets both conditions below. Of the qualifying settings, the one with the lowest worst-case
+random-match rate across datasets is recommended.
+
+- It keeps at least 95% of the 0.2.0 default's matches above chance (correct − shuffled, pooled) in every dataset.
+- Its tolerance covers the central 95% of every dataset's correct b/y fragment errors (within ±50 ppm).
+
+Without the calibration condition, the rule would pick 10 ppm; `recommendation.json` also records that.
 
 The rule asked for at first was "the correct sequence keeps ≥ 95% of its 0.05 Da matches". That rule cannot decide.
 At 0.05 Da the shuffles match about half as many peaks as the correct sequence, so about half of the correct
@@ -127,7 +138,12 @@ Options:
 
 Everything is written to `--out`, which must be outside the repository:
 
-- `figure_207_random_matches.png` / `.pdf`;
+- `supplementary_figure_207.pdf` (vector) / `.png` (300 dpi), the supplementary figure in the manuscript figures' style:
+  - (A) matches above chance vs tolerance per dataset, with 20 ppm marked;
+  - (B) random-match rate vs tolerance, all families vs a/b/y/immonium/precursor;
+  - (C) the fragment errors of the correct b/y matches per dataset, with ±10 and ±20 ppm bands;
+- `caption.md`, a draft caption for it, with this run's numbers;
+- `figure_207_random_matches.png` / `.pdf`, all curves per dataset;
 - `summary.csv`, `per_spectrum.csv`, `mass_errors.csv`;
 - `recommendation.json`;
 - `results.md`;
