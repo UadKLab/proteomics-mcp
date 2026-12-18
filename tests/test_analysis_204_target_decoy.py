@@ -50,6 +50,20 @@ def test_runs_on_a_tiny_input(tiny_spectra, tmp_path):
     assert {r["metric"] for r in aucs} == set(td.METRICS)
     results = (out / "results.md").read_text(encoding="utf-8")
     assert "The Figure 2 PSM" in results and "synthetic" in results
+    assert "## Reading these numbers" in results and "upper bound" in results
+
+
+def test_reading_notes_follow_the_aucs():
+    def row(dataset, model, metric, value, low=None):
+        return {"dataset": dataset, "model": model, "decoy": "shuffled", "metric": metric, "auc": value,
+                "ci_low": value - 0.01 if low is None else low, "ci_high": min(1.0, value + 0.01)}
+    level = [row("hela_instanovo", "prosit", "spectral_angle", 0.99), row("hela_instanovo", "ms2pip", "xcorr", 0.985),
+             row("hela_instanovo", "ms2pip", "hyperscore", 0.995)]
+    classic, upper = td.reading_notes(level)
+    assert "as well as or better" in classic and "XCorr 0.985–0.985" in classic and "upper bound" in upper
+    below = level[:2] + [row("hela_instanovo", "ms2pip", "hyperscore", 0.90)]
+    classic, _ = td.reading_notes(below)
+    assert "except Hyperscore on HeLa, InstaNovo (0.900 vs 0.990)" in classic
 
 
 def test_reversed_and_shuffled_keep_mass_c_terminus_and_modifications():
