@@ -25,8 +25,9 @@ PAYLOADS = [
     "23_sbrodae_casanovo_top5/rank_2_scan_15106_EYLM_UNIMOD_35_FR_payload.json",
 ]
 RESCORE_ATOL = 1e-9  # same inputs; allows cross-platform floating-point rounding (observed <= 4e-15)
+# xcorr / hyperscore: metric profile v2 (the payloads since #192); log2_*: legacy_v1 (0.1.x payloads). A payload has one pair.
 METRICS = ("spectral_angle", "cosine_similarity", "pearson_correlation", "explained_intensity_fraction",
-           "matched_ion_count", "log2_xcorr", "log2_hyperscore")
+           "matched_ion_count", "xcorr", "hyperscore", "log2_xcorr", "log2_hyperscore")
 IDS = [name.split("/")[0] for name in PAYLOADS]
 
 
@@ -52,11 +53,11 @@ def _settings(payload: dict) -> dict:
 
 
 @pytest.mark.parametrize("name", PAYLOADS, ids=IDS)
-def test_rescoring_reproduces_stored_metrics(tool, cli, report, tmp_path, legacy_metrics, name):
+def test_rescoring_reproduces_stored_metrics(tool, cli, report, tmp_path, metric_config, name):
     """Scoring engine only: the stored observed spectrum and stored prediction must reproduce the stored metrics."""
     payload = _load(name)
     is_error, result = tool("score_spectrum", {"candidate": payload["metrics"]["candidate"], "observed": payload["observed"],
-                                               "predicted": payload["predicted"], "config_path": str(legacy_metrics),
+                                               "predicted": payload["predicted"], "config_path": str(metric_config(payload)),
                                                **_settings(payload)})
     assert not is_error, result
     deltas = {m: abs(_metric(result, m) - payload["metrics"][m]) for m in METRICS if payload["metrics"].get(m) is not None}
@@ -70,7 +71,7 @@ def test_rescoring_reproduces_stored_metrics(tool, cli, report, tmp_path, legacy
     args = ["score-spectrum", "--candidate-json", str(files["candidate"]), "--spectrum-json", str(files["spectrum"]),
             "--predicted-json", str(files["predicted"]), "--tolerance", str(s["tolerance"]), "--tolerance-unit", s["tolerance_unit"],
             "--annotation-ion-types", s["annotation_ion_types"], "--annotation-max-isotope", str(s["annotation_max_isotope"]),
-            "--config", str(legacy_metrics)]
+            "--config", str(metric_config(payload))]
     if s["annotation_neutral_losses"]:
         args.append("--annotation-neutral-losses")
     completed = cli(*args)
@@ -114,7 +115,9 @@ def test_annotation_and_score_summary(tool, report, name):
         "neutral_losses": settings["annotation_neutral_losses"]})
     assert not is_error, annotation
     stored = payload["metrics"]["annotation_summary"]
-    if _c_terminal_residues_fixed(annotation, payload["predicted"]["peptidoform"]):
+    # Payloads scored since #192 already carry the #79 annotation; only 0.1.x payloads (legacy_v1) need the correction.
+    legacy_payload = (payload["metrics"].get("metric_profile") or "legacy_v1") == "legacy_v1"
+    if legacy_payload and _c_terminal_residues_fixed(annotation, payload["predicted"]["peptidoform"]):
         stored = ANNOTATION_AFTER_79.get(name.split("/")[0], stored)
     same = (annotation["annotated_peak_count"] == stored["annotated_peak_count"]
             and abs(annotation["annotated_intensity_fraction"] - stored["annotated_intensity_fraction"]) <= 1e-12)

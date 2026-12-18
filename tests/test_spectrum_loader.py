@@ -630,3 +630,59 @@ def test_thermo_raw_to_feather_reads_the_kept_mzml(tmp_path, monkeypatch):
     assert result["source_format"] == "thermo_raw"
     assert result["mzml_path"] == str(tmp_path / "run.mzML")
     assert result["converter"]["version"] == "2.0.0.0"
+
+
+def _proxi_response_at_ms_level(level):
+    """The recorded HeLa response, with its MS:1000511 attribute set to level, or removed when level is None."""
+    response = _recorded_proxi_response()
+    response["attributes"] = [a for a in response["attributes"] if a.get("accession") != "MS:1000511"]
+    if level is not None:
+        response["attributes"].append({"accession": "MS:1000511", "name": "ms level", "value": str(level)})
+    return response
+
+
+@pytest.mark.parametrize("level", [1, 3])
+def test_usi_spectrum_that_is_not_ms2_is_refused(monkeypatch, level):
+    """PRIDE returned MS1 scans for MS2 USIs in December 2026 (#211); they must not be scored as fragment spectra."""
+    from pyteomics import usi as pyteomics_usi
+
+    response = _proxi_response_at_ms_level(level)
+    monkeypatch.setattr(pyteomics_usi, "proxi", lambda *_, **__: response)
+
+    with pytest.raises(ValueError) as error:
+        retrieve_spectrum_from_usi(response["usi"])
+
+    assert response["usi"] in str(error.value)
+    assert f"MS{level} spectrum" in str(error.value)
+
+
+@pytest.mark.parametrize("level", [2, None])
+def test_usi_spectrum_at_ms2_or_without_a_stated_level_is_accepted(monkeypatch, level):
+    from pyteomics import usi as pyteomics_usi
+
+    response = _proxi_response_at_ms_level(level)
+    monkeypatch.setattr(pyteomics_usi, "proxi", lambda *_, **__: response)
+
+    assert retrieve_spectrum_from_usi(response["usi"]).precursor_mz is not None
+
+
+def test_usi_spectrum_that_is_not_ms2_is_a_readable_mcp_error(monkeypatch):
+    """The agent sees which USI and which MS level, not a masked "Error executing tool"."""
+    import asyncio
+
+    from mcp import Client
+    from pyteomics import usi as pyteomics_usi
+
+    from proteomics_mcp.server import mcp
+
+    response = _proxi_response_at_ms_level(1)
+    monkeypatch.setattr(pyteomics_usi, "proxi", lambda *_, **__: response)
+
+    async def _call():
+        async with Client(mcp) as client:
+            return await client.call_tool("retrieve_usi_spectrum", {"usi": response["usi"]})
+
+    result = asyncio.run(_call())
+    text = " ".join(getattr(block, "text", "") for block in result.content)
+    assert result.is_error
+    assert response["usi"] in text and "MS1 spectrum" in text

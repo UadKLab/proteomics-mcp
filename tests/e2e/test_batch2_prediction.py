@@ -36,19 +36,20 @@ HELA_RUN = "20230606_MK_E1200_MVL_FAIMS_2CV_15cm_70min_0000_DDA_200ng_QC1_Hela_Q
 LIVE_ATOL = 1e-6
 EXACT = ("matched_ion_count", "total_predicted_ions")
 CLOSE = ("spectral_angle", "cosine_similarity", "pearson_correlation", "explained_intensity_fraction", "matched_ion_fraction")
-RELATIVE = ("log2_xcorr", "log2_hyperscore")
+RELATIVE = ("xcorr", "hyperscore", "log2_xcorr", "log2_hyperscore")  # v2 payloads carry the first pair, 0.1.x ones the second
 
-# Figure 2 legend, at the printed precision.
+# Figure 2 legend of the 0.2.0 manuscript (metric profile v2, MS2PIP 4.1.2; the payload re-scored in #192), at the printed precision.
 FIGURE2_LEGEND = {
-    "spectral_angle": (0.833, 3), "cosine_similarity": (0.966, 3), "pearson_correlation": (0.962, 3),
-    "log2_xcorr": (18.765, 3), "log2_hyperscore": (5.983, 3),
-    "matched_ion_count": (22, 0), "total_predicted_ions": (24, 0),
-    "matched_ion_fraction": (91.7, 1, 100), "explained_intensity_fraction": (48.0, 1, 100),
-    "precursor_signal_fraction": (10.3, 1, 100), "fragment_mass_error_abs_mean_ppm": (15.822, 3),
-    "fragment_mass_error_abs_mean_da": (0.004, 3), "precursor_mass_error_ppm": (-3.055, 3),
+    "spectral_angle": (0.834, 3), "cosine_similarity": (0.966, 3), "pearson_correlation": (0.960, 3),
+    "xcorr": (3.336, 3), "hyperscore": (59.5, 1),
+    "matched_ion_count": (18, 0), "total_predicted_ions": (18, 0),
+    "matched_ion_fraction": (100.0, 1, 100), "explained_intensity_fraction": (47.1, 1, 100),
+    "precursor_signal_fraction": (10.3, 1, 100), "fragment_mass_error_abs_mean_ppm": (2.796, 3),
+    "fragment_mass_error_abs_mean_da": (0.002, 3), "precursor_mass_error_ppm": (-3.050, 3),
 }
 # Fragment mass errors are measured against the predicted fragment m/z. MS2PIP 4.2.0 moved those by ~4.6e-5 Da (b1 of E:
-# 130.04982 -> 130.04987, the theoretical value), so live values match the legend only with the 4.1.2 of the figures (#23).
+# 130.04982 -> 130.04987, the theoretical value), so live values match the legend only with the 4.1.2 of the figures (#23):
+# with 4.2.0 the absolute fragment error is 2.867 ppm against the printed 2.796.
 PREDICTED_MZ_DEPENDENT = ("fragment_mass_error_abs_mean_ppm", "fragment_mass_error_abs_mean_da")
 # Since #73 the theoretical precursor mass comes from exact residue masses instead of pyOpenMS, which moves the error by
 # about +0.006 ppm: -3.0555 -> -3.0495, printed -3.050 instead of -3.055. Packages with #73 report precursor_isotope_error.
@@ -119,12 +120,12 @@ def _require_ms2pip(tool, report, item: str) -> None:
 
 
 @pytest.mark.parametrize("name", ALL_PAYLOADS, ids=[n.replace("/", ":")[:48] for n in ALL_PAYLOADS])
-def test_live_ms2pip_reproduces_stored_metrics(tool, report, legacy_metrics, name):
+def test_live_ms2pip_reproduces_stored_metrics(tool, report, metric_config, name):
     payload = _load(name)
     _require_ms2pip(tool, report, "live re-scoring")
     is_error, result = tool("score_spectrum", {"candidate": payload["metrics"]["candidate"], "observed": payload["observed"],
                                                "predictor_backend": "ms2pip", "predictor_model": "HCD",
-                                               "config_path": str(legacy_metrics), **_settings(payload)})
+                                               "config_path": str(metric_config(payload)), **_settings(payload)})
     assert not is_error, result
     stored = payload["metrics"]
     deltas = _deltas(result, stored)
@@ -141,7 +142,7 @@ def test_live_ms2pip_reproduces_stored_metrics(tool, report, legacy_metrics, nam
 
 
 @pytest.mark.parametrize("source", ["stored", "live"])
-def test_figure2_legend_values(tool, report, legacy_metrics, source):
+def test_figure2_legend_values(tool, report, metric_config, source):
     """Every number in the Figure 2 legend, from the stored payload and from a live MS2PIP prediction."""
     payload = _load(FIGURE2)
     if source == "stored":
@@ -150,7 +151,7 @@ def test_figure2_legend_values(tool, report, legacy_metrics, source):
         _require_ms2pip(tool, report, "Figure 2 live")
         is_error, metrics = tool("score_spectrum", {"candidate": payload["metrics"]["candidate"], "observed": payload["observed"],
                                                     "predictor_backend": "ms2pip", "predictor_model": "HCD",
-                                                    "config_path": str(legacy_metrics), **_settings(payload)})
+                                                    "config_path": str(metric_config(payload)), **_settings(payload)})
         assert not is_error, metrics
     mismatches = {m: (_printed(_metric(metrics, m), spec), spec[0]) for m, spec in FIGURE2_LEGEND.items()
                   if _printed(_metric(metrics, m), spec) != spec[0]}
@@ -175,17 +176,22 @@ def test_figure2_legend_values(tool, report, legacy_metrics, source):
 # --- Koina ---------------------------------------------------------------------------------------------------------
 
 
-def test_koina_describe_and_predict(tool, cli, report):
+@pytest.mark.external("Koina")
+def test_koina_describe_and_predict(tool, cli, report, outside):
     """§2.4 describe_predictor_model, and the §2.12 live check: PEPTIDE 2+ gives b/y charge-1 ions only."""
     is_error, described = tool("describe_predictor_model", {"model": "Prosit_2020_intensity_HCD"})
+    outside.check("Koina", "describe_predictor_model", is_error, described)
     assert not is_error, described
     inputs = {i["name"] for i in described["metadata"]["inputs"]}
     is_error, predicted = tool("predict_fragments", {"peptidoform": "PEPTIDE", "charge": 2, "backend": "koina",
                                                      "model": "Prosit_2020_intensity_HCD"})
+    outside.check("Koina", "predict_fragments", is_error, predicted)
     assert not is_error, predicted
     kinds = sorted({(f["ion_type"], f["charge"]) for f in predicted["fragments"]})
     completed = cli("predict-fragments", "--peptidoform", "PEPTIDE", "--charge", "2", "--backend", "koina",
                     "--model", "Prosit_2020_intensity_HCD")
+    if completed.returncode != 0:
+        outside.check("Koina", "CLI predict-fragments", True, completed.stderr[-2000:])
     cli_fragments = json.loads(completed.stdout)["fragments"] if completed.returncode == 0 else None
     report("prediction", "Koina describe + predict (PEPTIDE 2+)", "pass", {
         "inputs": sorted(inputs), "supported": described.get("supported_by_proteomics_mcp"),
@@ -253,12 +259,14 @@ def _read_csv(path: str) -> list[dict]:
         return list(csv.DictReader(handle))
 
 
-def test_prediction_and_scoring_batch(tool, report, hela_batch_inputs, legacy_metrics):
+def test_prediction_and_scoring_batch(tool, report, hela_batch_inputs, metric_config, outside):
     inputs = hela_batch_inputs
     backend = _backend()
     prefix = inputs["root"] / "run1" / "hela"
     is_error, built = tool("build_prediction_batch", {"path": str(inputs["candidates"]), "output_prefix": str(prefix),
                                                       "spectra_path": str(inputs["spectra"]), "adapter": "instanovo", **backend})
+    if backend["predictor_backend"] == "koina":
+        outside.check("Koina", "build_prediction_batch", is_error, built)
     assert not is_error, built
     manifest = built["output_files"]["manifest_json"]
 
@@ -269,7 +277,7 @@ def test_prediction_and_scoring_batch(tool, report, hela_batch_inputs, legacy_me
     failures = _read_csv(json.loads(Path(manifest).read_text())["output_files"]["failures_csv"])
 
     settings = _settings(inputs["payloads"][0])
-    score_args = {"manifest_path": manifest, "spectra_path": str(inputs["spectra"]), "config_path": str(legacy_metrics),
+    score_args = {"manifest_path": manifest, "spectra_path": str(inputs["spectra"]), "config_path": str(metric_config(inputs["payloads"][0])),
                   **{k: v for k, v in settings.items()}}
     is_error, scored = tool("score_from_prediction_batch", {**score_args, "output_prefix": str(inputs["root"] / "run1" / "scored")})
     assert not is_error, scored
