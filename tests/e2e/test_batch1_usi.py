@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 from importlib.metadata import version
 from pathlib import Path
 
@@ -68,9 +69,15 @@ def served_wrong_spectrum(spectrum: dict) -> bool:
     return level is not None and level != 2
 
 
+# From the release with #211 on, the tool refuses such a spectrum itself: "USI ...: pride returned an MS1 spectrum ..."
+REFUSED_WRONG_LEVEL = re.compile(r"returned an MS(?!2 )\d+ spectrum")
+
+
 def check_retrieval(outside, usi: str, is_error: bool, spectrum) -> None:
     """Skip as external when PRIDE failed for this USI or served a spectrum of the wrong MS level."""
     outside.check("PRIDE", f"retrieve_usi_spectrum {usi}", is_error, spectrum)
+    if is_error and REFUSED_WRONG_LEVEL.search(str(spectrum)):
+        outside.skip("PRIDE", f"retrieve_usi_spectrum {usi}", spectrum)
     if not is_error and served_wrong_spectrum(spectrum):
         outside.skip("PRIDE", f"retrieve_usi_spectrum {usi}", f"PRIDE served an MS{ms_level(spectrum)} spectrum for an MS2 scan")
 
