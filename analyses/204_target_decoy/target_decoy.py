@@ -405,7 +405,8 @@ def fmt(value: Any, spec: str = ".3f") -> str:
 
 def reading_notes(aucs: list[dict[str, Any]]) -> list[str]:
     """Two sentences for results.md: how the classic scores compare with the predicted-spectrum metrics (worked out from
-    the AUCs vs the shuffled sequence, so the text cannot drift from the table), and why these AUCs are an upper bound."""
+    the AUCs vs the shuffled sequence, so the text cannot drift from the table; a classic score counts as separating
+    as well when its 95% interval overlaps the best predicted-spectrum metric's), and why these AUCs are an upper bound."""
     shuffled = [a for a in aucs if a["decoy"] == "shuffled" and a["auc"] is not None]
     datasets = [d for d in DATASETS if any(a["dataset"] == d for a in shuffled)]
     classic_range: dict[str, list[float]] = {m: [] for m in PREDICTOR_FREE}
@@ -422,7 +423,9 @@ def reading_notes(aucs: list[dict[str, Any]]) -> list[str]:
             if row is None:
                 continue
             classic_range[metric].append(row["auc"])
-            if row["auc"] < (best["ci_low"] if best["ci_low"] is not None else best["auc"]):
+            # as good when the 95% intervals overlap: a classic score is below only if its interval ends under the best's
+            reach = row["ci_high"] if row.get("ci_high") is not None else row["auc"]
+            if reach < (best["ci_low"] if best["ci_low"] is not None else best["auc"]):
                 exceptions.append(f"{METRICS[metric]} on {DATASETS[dataset]['title']} ({row['auc']:.3f} vs {best['auc']:.3f})")
     span = lambda values: f"{min(values):.3f}–{max(values):.3f}" if values else "–"  # noqa: E731
     ranges = ", ".join(f"{METRICS[m]} {span(classic_range[m])}" for m in sorted(PREDICTOR_FREE, key=list(METRICS).index))
@@ -431,8 +434,8 @@ def reading_notes(aucs: list[dict[str, Any]]) -> list[str]:
                    f"({ranges}; best predicted-spectrum metric {span(best_range)}), except {'; '.join(exceptions)}.")
     else:
         classic = ("The classic scores (XCorr, hyperscore), which need no predicted spectrum, separate as well as or better than the "
-                   "predicted-spectrum metrics here: in every dataset each is above the best predicted-spectrum metric or inside its "
-                   f"95% interval ({ranges}; best predicted-spectrum metric {span(best_range)}).")
+                   "predicted-spectrum metrics here: in every dataset each is at or above the best predicted-spectrum metric, or its "
+                   f"95% interval overlaps that metric's ({ranges}; best predicted-spectrum metric {span(best_range)}).")
     upper = ("These AUCs are an upper bound compared with a real target/decoy search: each incorrect sequence is the correct peptide "
              "shuffled or reversed and scored against its own spectrum, not the best-scoring decoy a database search would find "
              "among many, and the deposited tables contain no engine decoys to use instead.")
