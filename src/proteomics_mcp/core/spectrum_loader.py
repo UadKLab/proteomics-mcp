@@ -15,6 +15,7 @@ import pandas as pd
 
 from proteomics_mcp.core.runs import run_from_spectrum_id, run_name, spectra_run_names
 from proteomics_mcp.models.schemas import ObservedSpectrum
+from proteomics_mcp.openmp import import_pyopenms, run_conversion
 
 
 # Where identifiers carry a scan number, most specific first. Any other number in an identifier (a sample, cycle,
@@ -447,9 +448,13 @@ def retrieve_spectrum_from_usi(usi: str, *, backend: str = "pride", timeout_seco
 
 
 def mzml_to_feather(mzml_path: str | Path, output_path: str | Path, *, ms_level: int = 2) -> dict[str, Any]:
-    """Convert mzML spectra to a semi-wide Feather table via pyOpenMS."""
+    """Convert mzML spectra to a semi-wide Feather table via pyOpenMS (in a separate process on macOS, #195)."""
+    return run_conversion(_mzml_to_feather, mzml_path, output_path, ms_level=ms_level)
+
+
+def _mzml_to_feather(mzml_path: str | Path, output_path: str | Path, *, ms_level: int = 2) -> dict[str, Any]:
     try:
-        import pyopenms  # type: ignore
+        pyopenms = import_pyopenms()
     except ImportError as exc:
         raise RuntimeError("mzML conversion requires pyOpenMS and pyarrow to be installed.") from exc
     spectra = []

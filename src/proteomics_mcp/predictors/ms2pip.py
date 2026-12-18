@@ -8,20 +8,25 @@ from typing import Any
 
 from proteomics_mcp.core.ion_annotation import parse_ion_annotation, parse_ms2pip_ion_type
 from proteomics_mcp.models.schemas import PredictedFragment, PredictedSpectrum
+from proteomics_mcp.openmp import without_pyopenms
 from proteomics_mcp.predictors import unimod_threads
 
 class MissingOpenMPError(RuntimeError):
     """MS2PIP is installed but XGBoost cannot load the OpenMP runtime (libomp)."""
 
 
+# proteomics-mcp requires, on macOS, an XGBoost release that ships its own OpenMP runtime (#195). This error means the
+# environment holds another XGBoost release. Do not install a second OpenMP runtime: two in one process can abort it.
 LIBOMP_HINT = (
-    "MS2PIP could not load XGBoost because the OpenMP runtime (libomp) is missing. "
-    "On macOS, install it with `brew install libomp`, then restart proteomics-mcp."
+    "MS2PIP could not load XGBoost because XGBoost found no OpenMP runtime. On macOS, proteomics-mcp installs an "
+    "XGBoost release that ships its own runtime; this environment has another release. Reinstall proteomics-mcp "
+    "(for example `uvx --refresh proteomics-mcp serve`, or `pip install --force-reinstall proteomics-mcp` in its "
+    "environment), then restart it."
 )
 
 
 def _libomp_error(exc: Exception) -> MissingOpenMPError | None:
-    """Return an actionable error if xgboost failed to load libomp on macOS, otherwise None."""
+    """Return an actionable error if xgboost failed to load its OpenMP runtime on macOS, otherwise None."""
     if sys.platform == "darwin" and "libomp" in str(exc):
         return MissingOpenMPError(LIBOMP_HINT)
     return None
@@ -112,7 +117,8 @@ def _predict_fragments_ms2pip_cached(
     max_fragment_charge: int | None,
 ) -> PredictedSpectrum:
     try:
-        from ms2pip.core import predict_single  # type: ignore
+        with without_pyopenms():  # psm_utils would import pyOpenMS and its second OpenMP runtime (#195)
+            from ms2pip.core import predict_single  # type: ignore
     except ImportError as exc:
         raise RuntimeError("MS2PIP prediction requires ms2pip to be installed.") from exc
     except Exception as exc:  # xgboost raises XGBoostError, not ImportError, when libomp is missing
@@ -155,8 +161,9 @@ def predict_fragments_ms2pip_batch(
     if not requests:
         return []
     try:
-        from ms2pip.core import predict_batch  # type: ignore
-        from psm_utils import PSM, PSMList, Peptidoform  # type: ignore
+        with without_pyopenms():  # psm_utils would import pyOpenMS and its second OpenMP runtime (#195)
+            from ms2pip.core import predict_batch  # type: ignore
+            from psm_utils import PSM, PSMList, Peptidoform  # type: ignore
     except ImportError as exc:
         raise RuntimeError("MS2PIP batch prediction requires ms2pip and psm-utils to be installed.") from exc
     except Exception as exc:  # xgboost raises XGBoostError, not ImportError, when libomp is missing

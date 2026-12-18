@@ -56,11 +56,12 @@ PREDICTED_MZ_DEPENDENT = ("fragment_mass_error_abs_mean_ppm", "fragment_mass_err
 PRECURSOR_MASS_DEPENDENT = ("precursor_mass_error_ppm",)
 PRECURSOR_MASS_ATOL_PPM = 0.01
 
-LIBOMP_HINT = "brew install libomp"
+# 0.2.0 and earlier: "brew install libomp"; later releases ship the runtime and never advise a second one (#195)
+LIBOMP_HINT = "OpenMP runtime"
 
 
 def ms2pip_available() -> bool:
-    """MS2PIP needs a loadable xgboost (on macOS: Homebrew libomp)."""
+    """MS2PIP needs a loadable xgboost and its OpenMP runtime."""
     try:
         import xgboost  # noqa: F401
     except Exception:
@@ -112,7 +113,7 @@ def _require_ms2pip(tool, report, item: str) -> None:
     report("prediction", f"{item}: MS2PIP unavailable", "info", {"is_error": is_error, "message": str(message)[:300]})
     if sys.platform == "darwin":
         assert is_error and LIBOMP_HINT in str(message), message
-    pytest.skip("MS2PIP cannot load xgboost here (macOS without Homebrew libomp, see #17)")
+    pytest.skip("MS2PIP cannot load xgboost here (no OpenMP runtime, see #17 and #195)")
 
 
 # --- live MS2PIP on the reference payloads -------------------------------------------------------------------------

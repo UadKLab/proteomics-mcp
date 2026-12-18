@@ -152,6 +152,15 @@ def test_provenance_notes_the_macos_openmp_runtime_and_the_packaging_commit(scri
     assert "proteomics-mcp **0.2.0**, built from the tag `v0.2.0`" in provenance
 
 
+@pytest.mark.parametrize(("package", "runtime"), [("0.2.0", "bundled with pyOpenMS"), ("0.2.1", "the OpenMP runtime it ships")])
+def test_provenance_names_the_openmp_runtime_of_the_package_version(script, package, runtime):
+    """0.2.0 used pyOpenMS's libomp on macOS; from 0.2.1 xgboost brings its own and pyOpenMS stays out (#195)."""
+    figures = {"package": {"proteomics-mcp": package}, "git": {"describe": f"v{package}", "sha": "abc", "dirty": False},
+               "ms2pip": "4.2.0", "python": "3.12.13", "platform": "macOS-15.6-arm64-arm-64bit", "command": "x"}
+    provenance = script.provenance_markdown(figures, package, "x", None)
+    assert runtime in provenance
+
+
 def test_package_adds_the_engine_score_validation(script, tmp_path, monkeypatch):
     """#154: the validation's comparison, summary, plots, versions.json and the commands to rerun it go into validation/."""
     archive = _deposit(tmp_path)

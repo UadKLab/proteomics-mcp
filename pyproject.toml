@@ -41,6 +41,8 @@ dependencies = [
   # 2.1 is the first release that hides unexpected exception messages from the client (#164)
   "mcp>=2.1,<3",
   "ms2pip>=4.1",
+  # macOS: xgboost 2.0.x wheels ship their own OpenMP runtime; 2.1 and later expect Homebrew's libomp (#195)
+  "xgboost>=2.0.3,<2.1; sys_platform == 'darwin'",
   "pyopenms>=3.3",
   "pyteomics>=4.7",
   "spectrum-utils>=0.4",

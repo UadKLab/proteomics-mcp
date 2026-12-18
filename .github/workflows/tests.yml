@@ -126,6 +126,48 @@ jobs:
       - name: Check version consistency (installed)
         run: '"$WHEEL_PY" scripts/check_version.py --installed'
 
+  ms2pip-macos:
+    # Local MS2PIP on Apple silicon with nothing but the wheel installed: no Homebrew libomp, one OpenMP runtime (#195)
+    name: MS2PIP on macOS (Apple silicon)
+    needs: build
+    runs-on: macos-15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: dist
+          path: dist/
+
+      - name: Apple silicon, and no Homebrew OpenMP runtime
+        run: |
+          test "$(uname -m)" = arm64
+          if brew list --versions libomp >/dev/null 2>&1; then brew uninstall --ignore-dependencies libomp; fi
+          test ! -e /opt/homebrew/opt/libomp/lib/libomp.dylib
+
+      - name: Install the built wheel in a clean environment
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/wheel-env"
+          uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" dist/*.whl pytest
+          echo "WHEEL_PY=$RUNNER_TEMP/wheel-env/bin/python" >> "$GITHUB_ENV"
+          rm -rf src
+
+      - name: Score the Figure 2 PSM with local MS2PIP through the CLI and over MCP
+        run: '"$WHEEL_PY" scripts/check_ms2pip_macos.py'
+
+      - name: One OpenMP runtime; the MS2PIP tests run instead of skipping
+        env:
+          PROTEOMICS_MCP_TEST_INSTALLED: "1"
+          PROTEOMICS_MCP_REQUIRE_MS2PIP: "1"
+        run: '"$WHEEL_PY" -m pytest -o pythonpath= -rs tests/test_openmp_runtime.py tests/test_prediction_and_visualization.py'
+
   extension:
     name: extension launch (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

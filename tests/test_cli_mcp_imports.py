@@ -115,7 +115,8 @@ def test_actionable_tool_errors_reach_the_client(monkeypatch):
 
     result = asyncio.run(call())
     assert result.is_error
-    assert "brew install libomp" in result.content[0].text
+    assert "OpenMP runtime" in result.content[0].text
+    assert "brew" not in result.content[0].text  # no second OpenMP runtime (#195)
 
 
 def _call_tool(name: str, arguments: dict):

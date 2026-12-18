@@ -47,11 +47,17 @@ def ms2pip_runtime():
     xgboost raises XGBoostError (not ImportError) when libomp.dylib is missing.
     Any other import failure is re-raised so real breakage is not hidden.
     """
+    from proteomics_mcp.openmp import without_pyopenms
+
     try:
-        import ms2pip  # noqa: F401
+        with without_pyopenms():  # as the package imports it: no pyOpenMS, so one OpenMP runtime (#195)
+            import ms2pip  # noqa: F401
     except ImportError:
         return
     except Exception as exc:
         if sys.platform == "darwin" and "libomp" in str(exc):
-            pytest.skip("ms2pip/xgboost cannot load libomp on macOS; install it with `brew install libomp`")
+            message = "ms2pip/xgboost cannot load its OpenMP runtime here; reinstall proteomics-mcp so that it gets xgboost 2.0.x (#195)"
+            if os.environ.get("PROTEOMICS_MCP_REQUIRE_MS2PIP") == "1":  # the macOS MS2PIP CI job must not skip
+                pytest.fail(message)
+            pytest.skip(message)
         raise
