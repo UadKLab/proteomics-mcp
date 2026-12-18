@@ -64,6 +64,9 @@ def test_reading_notes_follow_the_aucs():
     below = level[:2] + [row("hela_instanovo", "ms2pip", "hyperscore", 0.90)]
     classic, _ = td.reading_notes(below)
     assert "except Hyperscore on HeLa, InstaNovo (0.900 vs 0.990)" in classic
+    close = level[:2] + [row("hela_instanovo", "ms2pip", "hyperscore", 0.975)]  # below the best's interval, but its own overlaps
+    classic, _ = td.reading_notes(close)
+    assert "as well as or better" in classic
 
 
 def test_reversed_and_shuffled_keep_mass_c_terminus_and_modifications():
