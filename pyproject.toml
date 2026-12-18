@@ -79,6 +79,7 @@ testpaths = ["tests"]
 markers = [
   "network: needs network access, e.g. MS2PIP model download on first use; deselect with -m \"not network\"",
   "e2e: end-to-end verification of the installed package on public data (tests/e2e); deselected unless -m mentions e2e",
+  "external(service): the check depends on an outside service (PRIDE, Koina); its outages are reported as EXTERNAL skips, not failures (tests/e2e)",
 ]
 
 # pytest --cov measures this; CI runs it on one test leg and fails below fail_under (#166)

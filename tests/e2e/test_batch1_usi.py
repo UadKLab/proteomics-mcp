@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from packaging.version import Version
 
-pytestmark = [pytest.mark.e2e, pytest.mark.network]
+pytestmark = [pytest.mark.e2e, pytest.mark.network, pytest.mark.external("PRIDE")]
 
 INSTALLED = Version(version("proteomics-mcp"))
 
@@ -49,6 +49,30 @@ def _usi(zenodo: Path, folder: str, payload: dict) -> str:
     row = inventory[EXAMPLE_DATASETS[folder]]
     stem = row["pride_raw_filename"].removesuffix(".raw")
     return f"mzspec:{row['pride_accession']}:{stem}:scan:{payload['observed']['scan_number']}"
+
+
+def ms_level(spectrum: dict) -> int | None:
+    """The MS level PRIDE states for a retrieved spectrum (PROXI attribute MS:1000511), or None when it states none."""
+    for attr in (spectrum.get("metadata") or {}).get("attributes") or []:
+        if attr.get("accession") == "MS:1000511" or str(attr.get("name", "")).lower() == "ms level":
+            try:
+                return int(attr.get("value"))
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def served_wrong_spectrum(spectrum: dict) -> bool:
+    """PRIDE sent a spectrum that is not MS2 for a USI of an MS2 reference payload (the S. brodae run since 30 Nov, #211)."""
+    level = ms_level(spectrum)
+    return level is not None and level != 2
+
+
+def check_retrieval(outside, usi: str, is_error: bool, spectrum) -> None:
+    """Skip as external when PRIDE failed for this USI or served a spectrum of the wrong MS level."""
+    outside.check("PRIDE", f"retrieve_usi_spectrum {usi}", is_error, spectrum)
+    if not is_error and served_wrong_spectrum(spectrum):
+        outside.skip("PRIDE", f"retrieve_usi_spectrum {usi}", f"PRIDE served an MS{ms_level(spectrum)} spectrum for an MS2 scan")
 
 
 def compare_peaks(reference: dict, retrieved: dict) -> dict:
@@ -114,10 +138,11 @@ def retrieved(zenodo, tool):
 
 
 @pytest.mark.parametrize(("folder", "path"), CASES, ids=[p.name.removesuffix("_payload.json") for _, p in CASES])
-def test_usi_peaks_vs_payload(retrieved, report, folder, path):
+def test_usi_peaks_vs_payload(retrieved, report, outside, folder, path):
     """Step a: observed peaks from PRIDE vs the payload (data-source comparison)."""
     payload = json.loads(path.read_text())
     usi, (is_error, spectrum) = retrieved[path.name]
+    check_retrieval(outside, usi, is_error, spectrum)
     if is_error:
         report("usi", f"step a {path.name}", "fail", {"usi": usi, "error": spectrum})
         pytest.fail(f"retrieve_usi_spectrum failed for {usi}: {spectrum}")
@@ -127,18 +152,26 @@ def test_usi_peaks_vs_payload(retrieved, report, folder, path):
 
 @pytest.mark.xfail(INSTALLED < Version("0.1.10"), strict=True,
                    reason="#41 (fixed in 0.1.10): the PRIDE precursor m/z (MS:1000744 / MS:1000827) is not parsed")
-def test_usi_spectra_carry_precursor_mz(retrieved, report):
-    missing = [usi for usi, (is_error, spectrum) in retrieved.values() if not is_error and spectrum.get("precursor_mz") is None]
-    report("usi", "precursor_mz present in USI spectra", "fail (#41)" if missing else "pass", {"missing": len(missing), "of": len(retrieved)})
+def test_usi_spectra_carry_precursor_mz(retrieved, report, outside):
+    wrong = [usi for usi, (is_error, spectrum) in retrieved.values() if not is_error and served_wrong_spectrum(spectrum)]
+    missing = [usi for usi, (is_error, spectrum) in retrieved.values()
+               if not is_error and usi not in wrong and spectrum.get("precursor_mz") is None]
+    report("usi", "precursor_mz present in USI spectra", "fail (#41)" if missing else "pass",
+           {"missing": len(missing), "not_ms2_at_pride": len(wrong), "of": len(retrieved)})
     assert not missing, f"{len(missing)} of {len(retrieved)} USI spectra have no precursor_mz"
+    if wrong:
+        outside.skip("PRIDE", "precursor_mz present in USI spectra", f"{len(wrong)} of {len(retrieved)} USIs returned a spectrum that is not MS2: {wrong[:3]}")
 
 
 @pytest.mark.xfail(INSTALLED < Version("0.2.0"), strict=True, reason="#135 (fixed in 0.2.0): USI spectra have no rt_seconds")
-def test_usi_spectra_carry_the_retention_time_of_the_reference(retrieved, report):
+def test_usi_spectra_carry_the_retention_time_of_the_reference(retrieved, report, outside):
     """PRIDE's scan start time, read as seconds, equals the retention time the mzML gave the reference payload (#135)."""
-    differences, missing = {}, []
+    differences, missing, wrong = {}, [], []
     for name, (usi, (is_error, spectrum)) in retrieved.items():
         if is_error:
+            continue
+        if served_wrong_spectrum(spectrum):
+            wrong.append(usi)
             continue
         reference = json.loads(next(REPO_EXAMPLES.glob(f"*/{name}")).read_text())["observed"].get("rt_seconds")
         if spectrum.get("rt_seconds") is None:
@@ -150,16 +183,19 @@ def test_usi_spectra_carry_the_retention_time_of_the_reference(retrieved, report
     report("usi", "rt_seconds present and equal to the reference", status, {"missing": len(missing), "max_abs_delta_s": worst})
     assert not missing, f"{len(missing)} of {len(retrieved)} USI spectra have no rt_seconds"
     assert worst is not None and worst < 0.01, worst
+    if wrong:
+        outside.skip("PRIDE", "rt_seconds of USI spectra", f"{len(wrong)} of {len(retrieved)} USIs returned a spectrum that is not MS2: {wrong[:3]}")
 
 
 @pytest.mark.parametrize(("folder", "path"), CASES, ids=[p.name.removesuffix("_payload.json") for _, p in CASES])
-def test_usi_metrics_with_stored_prediction(retrieved, tool, report, legacy_metrics, folder, path):
+def test_usi_metrics_with_stored_prediction(retrieved, tool, report, outside, metric_config, folder, path):
     """Step b (scoring engine): only where peaks match; predictions taken from the payload."""
     payload = json.loads(path.read_text())
     usi, (is_error, spectrum) = retrieved[path.name]
+    check_retrieval(outside, usi, is_error, spectrum)
     if is_error or not compare_peaks(payload["observed"], spectrum)["identical"]:
         pytest.skip("peaks differ from the reference payload (data source); metrics not compared")
-    result = _score(tool, payload, spectrum, payload["predicted"], legacy_metrics)
+    result = _score(tool, payload, spectrum, payload["predicted"], metric_config(payload))
     deltas = {name: abs(result[name] - payload["metrics"][name]) for name in METRICS}
     status = "pass" if max(deltas.values()) <= METRIC_ATOL else "fail"
     report("usi", f"step b stored prediction {path.name}", status, {"usi": usi, "max_abs_delta": deltas})
@@ -168,13 +204,14 @@ def test_usi_metrics_with_stored_prediction(retrieved, tool, report, legacy_metr
 
 @pytest.mark.usefixtures("ms2pip_runtime")
 @pytest.mark.parametrize(("folder", "path"), CASES, ids=[p.name.removesuffix("_payload.json") for _, p in CASES])
-def test_usi_metrics_with_live_ms2pip(retrieved, tool, report, legacy_metrics, folder, path):
+def test_usi_metrics_with_live_ms2pip(retrieved, tool, report, outside, metric_config, folder, path):
     """Step b (live MS2PIP 4.2.0 in 0.1.9): only where peaks match."""
     payload = json.loads(path.read_text())
     usi, (is_error, spectrum) = retrieved[path.name]
+    check_retrieval(outside, usi, is_error, spectrum)
     if is_error or not compare_peaks(payload["observed"], spectrum)["identical"]:
         pytest.skip("peaks differ from the reference payload (data source); metrics not compared")
-    result = _score(tool, payload, spectrum, None, legacy_metrics)
+    result = _score(tool, payload, spectrum, None, metric_config(payload))
     deltas = {name: abs(result[name] - payload["metrics"][name]) for name in METRICS}
     status = "pass" if max(deltas.values()) <= METRIC_ATOL else "fail"
     report("usi", f"step b live MS2PIP {path.name}", status, {"usi": usi, "charge": payload["predicted"]["precursor_charge"],
