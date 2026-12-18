@@ -47,6 +47,10 @@ PER_DATASET = 50
 SEED = 207
 RECALL_TARGET = 0.95
 PRECURSOR_PPM = 20.0  # a fetched spectrum is used only if its precursor fits the peptide within this (isotope -1..+3)
+CALIBRATION_WINDOW = 50.0  # ppm: errors of correct b/y matches within this window describe the calibration (beyond it, chance)
+# The default decided for #202: the narrowest tolerance that keeps the matches above chance in every dataset and covers
+# the central 95% of every dataset's fragment errors, so that it holds for spectra calibrated less well than these.
+DECISION = {"family_set": "hcd", "tolerance": "20 ppm"}
 
 PROTON = 1.007276466812
 WATER = 18.010564684
@@ -481,29 +485,56 @@ def central_within(values: list[float], window: float) -> dict[str, float]:
             f"within{window:g}_p97.5_ppm": pick(0.975)}
 
 
-def recommend(summary: list[dict[str, Any]]) -> dict[str, Any]:
-    """The setting with the lowest worst-case random-match rate among those that keep >= 95% of the correct sequence's
-    matches above chance (correct - shuffled) of the 0.2.0 default in every dataset.
+def tolerance_ppm(tolerance: str) -> float:
+    """A tolerance label in ppm; a Da tolerance counts as wide enough (0.05 Da is >= 50 ppm below m/z 1000)."""
+    value, unit = tolerance.split()
+    return float(value) if unit == "ppm" else math.inf
 
+
+def calibration_spread(mass_errors: list[dict[str, Any]]) -> dict[str, float]:
+    """Per dataset: the largest |error| bounding the central 95% of the correct b/y errors within the calibration window."""
+    key_lo, key_hi = f"within{CALIBRATION_WINDOW:g}_p2.5_ppm", f"within{CALIBRATION_WINDOW:g}_p97.5_ppm"
+    return {m["dataset"]: max(abs(m[key_lo]), abs(m[key_hi])) for m in mass_errors if key_lo in m}
+
+
+def recommend(summary: list[dict[str, Any]], mass_errors: list[dict[str, Any]]) -> dict[str, Any]:
+    """The recommended setting: among those that keep >= 95% of the 0.2.0 default's matches above chance (correct -
+    shuffled) in every dataset, and whose tolerance covers the central 95% of every dataset's correct b/y fragment errors,
+    the one with the lowest worst-case random-match rate.
+
+    The calibration condition is what makes the default hold for spectra calibrated less well than the median dataset:
+    a tolerance narrower than a dataset's error spread drops true matches there (5 ppm on Arabidopsis keeps 88%).
     The recall relative to 0.05 Da is reported too, but it cannot decide: about half of the correct sequence's matches
-    at 0.05 Da are themselves chance matches (its shuffles match nearly as many), so every narrower tolerance loses
-    more than 5% of them even when it keeps every true fragment match."""
+    at 0.05 Da are themselves chance matches, so every narrower tolerance loses more than 5% of them even when it keeps
+    every true fragment match."""
+    spread = calibration_spread(mass_errors)
+    widest = max(spread.values()) if spread else 0.0
     by_setting: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for row in summary:
         by_setting[(row["family_set"], row["tolerance"])].append(row)
     candidates = []
     for (family, tolerance), rows in by_setting.items():
-        recalls = [r["above_chance_kept_vs_default"] for r in rows if r["above_chance_kept_vs_default"] is not None]
+        kept = [r["above_chance_kept_vs_default"] for r in rows if r["above_chance_kept_vs_default"] is not None]
         rates = [r["random_match_rate"] for r in rows if r["random_match_rate"] is not None]
-        if recalls and rates:
-            candidates.append({"family_set": family, "tolerance": tolerance, "min_above_chance_kept": min(recalls),
+        if kept and rates:
+            candidates.append({"family_set": family, "tolerance": tolerance, "min_above_chance_kept": min(kept),
                                "min_recall_vs_0.05Da": min(r["recall_vs_0.05Da"] for r in rows), "max_random_match_rate": max(rates),
-                               "mean_random_match_rate": statistics.mean(rates)})
-    eligible = [c for c in candidates if c["min_above_chance_kept"] >= RECALL_TARGET]
-    best = min(eligible, key=lambda c: (c["max_random_match_rate"], c["mean_random_match_rate"])) if eligible else None
-    return {"rule": f"keeps >= {RECALL_TARGET:.0%} of the 0.2.0 default's matches above chance in every dataset; "
-                    "then the lowest worst-case random-match rate",
-            "recommended": best, "candidates": sorted(candidates, key=lambda c: (c["family_set"], c["tolerance"]))}
+                               "mean_random_match_rate": statistics.mean(rates), "covers_calibration": tolerance_ppm(tolerance) >= widest})
+
+    def lowest(pool: list[dict[str, Any]]) -> dict[str, Any] | None:
+        return min(pool, key=lambda c: (c["max_random_match_rate"], c["mean_random_match_rate"])) if pool else None
+
+    keeps = [c for c in candidates if c["min_above_chance_kept"] >= RECALL_TARGET]
+    best = lowest([c for c in keeps if c["covers_calibration"]])
+    decided = next((c for c in candidates if c["family_set"] == DECISION["family_set"] and c["tolerance"] == DECISION["tolerance"]), None)
+    return {"rule": f"keeps >= {RECALL_TARGET:.0%} of the 0.2.0 default's matches above chance in every dataset and covers the central "
+                    f"95% of every dataset's correct b/y errors (within ±{CALIBRATION_WINDOW:g} ppm); then the lowest worst-case "
+                    "random-match rate",
+            "calibration_spread_ppm": spread, "widest_spread_ppm": widest,
+            "recommended": best, "lowest_rate_without_calibration_condition": lowest(keeps),
+            "decision": decided, "decision_matches_rule": bool(best and decided and best["tolerance"] == decided["tolerance"]
+                                                               and best["family_set"] == decided["family_set"]),
+            "candidates": sorted(candidates, key=lambda c: (c["family_set"], tolerance_ppm(c["tolerance"])))}
 
 
 # --- outputs -----------------------------------------------------------------------------------------------------------
@@ -567,13 +598,189 @@ def plot(summary: list[dict[str, Any]], errors: dict[str, list[float]], path: Pa
     plt.close(fig)
 
 
+# The manuscript figures' style: the package's dashboard colours (the light green darkened to #5F9631 so all five pass
+# the lightness band and colour-blind separation), DejaVu Sans, slate text, light grid, panel letters at 16 pt.
+STYLE = {"text": "#27313f", "muted": "#64748B", "axis": "#A6B3C2", "grid": "#E5ECF6", "band_inner": "#DCE4EE", "band_outer": "#EEF2F7"}
+DATASET_COLORS = {"hela_instanovo": "#068D9D", "sbrodae_pd": "#FA824C", "sbrodae_casanovo": "#B8336A",
+                  "arabidopsis_fragpipe": "#5F9631", "proteometools_maxquant": "#9792E3"}
+DATASET_MARKERS = {"hela_instanovo": "o", "sbrodae_pd": "s", "sbrodae_casanovo": "^", "arabidopsis_fragpipe": "D", "proteometools_maxquant": "v"}
+FAMILY_COLORS = {"hcd": "#068D9D", "all": "#B8336A"}
+FAMILY_NAMES = {"hcd": "a, b, y, immonium, precursor", "all": "all ion families"}
+SUPPLEMENTARY_FIGURE = "supplementary_figure_207"
+
+
+def signed(value: float, digits: int) -> str:
+    """+1.2 / -1.2, and 0.0 rather than -0.0."""
+    text = f"{value:+.{digits}f}"
+    return text[1:] if float(text) == 0 else text
+
+
+def _style_axes(ax) -> None:
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.spines[["left", "bottom"]].set_color(STYLE["axis"])
+    ax.tick_params(colors=STYLE["text"], labelsize=7, length=3, color=STYLE["axis"])
+    ax.grid(color=STYLE["grid"], lw=0.7)
+    ax.set_axisbelow(True)
+
+
+def supplementary_figure(summary: list[dict[str, Any]], errors: dict[str, list[float]], mass_errors: list[dict[str, Any]],
+                         choice: dict[str, Any], path: Path) -> None:
+    """The supplementary figure: (A) matches above chance vs tolerance per dataset, (B) random-match rate vs tolerance for
+    both family sets, (C) the fragment errors of the correct b/y matches per dataset with +-10 and +-20 ppm bands.
+    Vector PDF and a 300 dpi PNG."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
+    from matplotlib.lines import Line2D
+
+    decided = DECISION["tolerance"]
+    labels = [tolerance_label(*t) for t in TOLERANCES]
+    x = list(range(len(labels)))
+    mark = labels.index(decided)
+    datasets = [d for d in DATASETS if any(s["dataset"] == d for s in summary)]
+    with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 7.5, "text.color": STYLE["text"], "axes.labelcolor": STYLE["text"],
+                         "pdf.fonttype": 42, "svg.fonttype": "none"}):
+        fig = plt.figure(figsize=(7.3, 6.6))
+        grid = GridSpec(2, 1, figure=fig, height_ratios=[1.2, 1], hspace=0.42, left=0.1, right=0.985, top=0.93, bottom=0.075)
+        top = GridSpecFromSubplotSpec(1, 2, subplot_spec=grid[0], wspace=0.42)
+        bottom = GridSpecFromSubplotSpec(1, len(datasets), subplot_spec=grid[1], wspace=0.35)
+        ax_a, ax_b = fig.add_subplot(top[0]), fig.add_subplot(top[1])
+        ax_c = [fig.add_subplot(bottom[i]) for i in range(len(datasets))]
+        short = {"sbrodae_pd": "S. brodae, PD"}
+
+        def series(dataset: str | None, family: str, key: str) -> list[float]:
+            rows = {s["tolerance"]: s for s in summary if s["family_set"] == family and (dataset is None or s["dataset"] == dataset)}
+            return [rows[t][key] if t in rows and rows[t][key] is not None else math.nan for t in labels]
+
+        for ax in (ax_a, ax_b):
+            ax.axvspan(mark - 0.3, mark + 0.3, color=STYLE["band_inner"], lw=0, zorder=0)
+            ax.set_xticks(x, labels)
+            ax.set_xlim(-0.4, len(labels) - 0.6)
+            ax.set_xlabel("Fragment tolerance")
+            _style_axes(ax)
+
+        # (A) matches above chance, restricted families, one line per dataset
+        for dataset in datasets:
+            ax_a.plot(x, series(dataset, DECISION["family_set"], "above_chance_kept_vs_default"), color=DATASET_COLORS[dataset],
+                      marker=DATASET_MARKERS[dataset], ms=4.5, lw=1.6, mec="white", mew=0.6, label=short.get(dataset, DATASETS[dataset]["title"]),
+                      zorder=3)
+        ax_a.axhline(RECALL_TARGET, color=STYLE["muted"], lw=0.9, ls=(0, (2, 2)), zorder=1)
+        ax_a.text(-0.35, RECALL_TARGET + 0.008, f"{RECALL_TARGET:.0%}", ha="left", va="bottom", fontsize=6.5, color=STYLE["muted"])
+        ax_a.text(mark, 1.0, f"{decided}\n(recommended)", transform=ax_a.get_xaxis_transform(), ha="center", va="bottom",
+                  fontsize=6.5, color=STYLE["muted"])
+        ax_a.set_ylabel("Matches above chance\n(relative to 0.2.0 default)")
+        ax_a.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0, decimals=0))
+        ax_a.legend(loc="lower right", fontsize=6.3, frameon=False, handlelength=2.2, borderaxespad=0.2)
+        low = min(v for d in datasets for v in series(d, DECISION["family_set"], "above_chance_kept_vs_default") if not math.isnan(v))
+        ax_a.set_ylim(min(0.6, low - 0.1), None)
+
+        # (B) random-match rate: each dataset thin, the mean over datasets thick, per family set
+        for family in ("all", "hcd"):
+            for dataset in datasets:
+                ax_b.plot(x, series(dataset, family, "random_match_rate"), color=FAMILY_COLORS[family], lw=0.8, alpha=0.35, zorder=2)
+            mean = [statistics.mean(v for v in values if not math.isnan(v))
+                    for values in zip(*(series(d, family, "random_match_rate") for d in datasets))]
+            ax_b.plot(x, mean, color=FAMILY_COLORS[family], lw=2.2, marker="o", ms=4.5, mec="white", mew=0.6, zorder=3)
+
+        ax_b.set_ylabel("Random-match rate\n(shuffled / correct matched peaks)")
+        ax_b.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0, decimals=0))
+        ax_b.set_ylim(0, None)
+        ax_b.legend([Line2D([], [], color=FAMILY_COLORS[f], lw=2.2, marker="o", ms=4.5, mec="white") for f in ("all", "hcd")]
+                    + [Line2D([], [], color=STYLE["muted"], lw=0.8, alpha=0.6)],
+                    [FAMILY_NAMES["all"], FAMILY_NAMES["hcd"], "each dataset (thin)"], loc="upper left", fontsize=6.3, frameon=False,
+                    handlelength=2.2, borderaxespad=0.2)
+
+        # (C) fragment errors of the correct b/y matches, per dataset
+        stats = {m["dataset"]: m for m in mass_errors}
+        window = CALIBRATION_WINDOW
+        for ax, dataset in zip(ax_c, datasets):
+            values = [v for v in errors.get(dataset, []) if abs(v) <= window]
+            ax.axvspan(-20, 20, color=STYLE["band_outer"], lw=0, zorder=0)
+            ax.axvspan(-10, 10, color=STYLE["band_inner"], lw=0, zorder=0)
+            ax.hist(values, bins=50, range=(-window, window), color=DATASET_COLORS[dataset], zorder=2)
+            ax.set_xlim(-window, window)
+            ax.set_xticks([-20, 0, 20])
+            ax.set_ylim(0, ax.get_ylim()[1] * 1.3)
+            ax.set_title(DATASETS[dataset]["title"].replace(", ", ",\n"), fontsize=7, color=STYLE["text"], pad=4)
+            m = stats.get(dataset)
+            if m:
+                ax.text(0.03, 0.97, f"median {signed(m['median_ppm'], 1)}\n95%: {m[f'within{window:g}_p2.5_ppm']:+.0f} to "
+                        f"{m[f'within{window:g}_p97.5_ppm']:+.0f}", transform=ax.transAxes, ha="left", va="top", fontsize=5.8, color=STYLE["text"])
+            ax.set_xlabel("ppm")
+            _style_axes(ax)
+            ax.grid(axis="x", visible=False)
+        ax_c[0].set_ylabel("Correct b/y matches")
+
+        for letter, ax, dy in (("A", ax_a, 0.035), ("B", ax_b, 0.035), ("C", ax_c[0], 0.05)):
+            box = ax.get_position()
+            fig.text(max(0.0, box.x0 - 0.095), box.y1 + dy, letter, fontsize=16, va="bottom", ha="left", family="DejaVu Sans", color="black")
+        fig.savefig(path.with_suffix(".pdf"))
+        fig.savefig(path.with_suffix(".png"), dpi=300)
+        plt.close(fig)
+
+
+def caption_markdown(summary: list[dict[str, Any]], mass_errors: list[dict[str, Any]], choice: dict[str, Any], records: list[dict[str, Any]]) -> str:
+    """A draft caption for the supplementary figure, with the numbers of this run."""
+    decided, family = DECISION["tolerance"], DECISION["family_set"]
+    at = {(s["dataset"], s["family_set"], s["tolerance"]): s for s in summary}
+    datasets = [d for d in DATASETS if any(s["dataset"] == d for s in summary)]
+
+    def span(key: str, fam: str, tol: str, scale: float = 100.0) -> str:
+        values = [at[(d, fam, tol)][key] for d in datasets if (d, fam, tol) in at and at[(d, fam, tol)][key] is not None]
+        return f"{min(values) * scale:.0f}–{max(values) * scale:.0f}%" if values else "–"
+
+    spread = choice.get("calibration_spread_ppm", {})
+    widest = max(spread, key=spread.get) if spread else None
+    n = len(records)
+    per = defaultdict(int)
+    for r in records:
+        per[r["dataset"]] += 1
+    reference = tolerance_label(*REFERENCE_TOLERANCE)
+
+    def slash(dataset: str) -> str:
+        return DATASETS[dataset]["title"].replace(", ", "/")
+
+    return "\n".join([
+        "# Supplementary Figure (draft caption)",
+        "",
+        f"**Annotation tolerance and chance matches.** {n} spectra from five datasets ({'; '.join(slash(d) for d in datasets)}; "
+        f"{min(per.values())}–{max(per.values())} spectra each: the PSMs shown in the figures and 50 confident identifications per dataset) were "
+        f"annotated with their identified sequence and with {SHUFFLES} shuffled versions of it. Each shuffle keeps the last residue and the "
+        "modifications, so it has the same composition and precursor mass. Peaks that a shuffled sequence matches are matched by chance.",
+        "",
+        f"**(A)** How much of the annotation is above chance, for the ion families expected from HCD (a, b, y, immonium and precursor ions). "
+        "For each dataset, the line shows the peaks matched by the correct sequence minus those matched by the shuffles, relative to the same "
+        f"under the 0.2.0 default (all ion families at {reference}). Above 100% means the setting explains more of the spectrum than "
+        f"the default, beyond chance. The dashed line is 95%. At {decided} every dataset keeps {span('above_chance_kept_vs_default', family, decided)} "
+        "of the default's matches above chance.",
+        "",
+        "**(B)** Random-match rate: the peaks matched by the shuffles divided by the peaks matched by the correct sequence. Thin lines are the "
+        f"datasets; thick lines are their mean. With all ion families at {reference} (the 0.2.0 default), the rate is "
+        f"{span('random_match_rate', 'all', reference)}. With a, b, y, immonium and precursor ions at {decided} it is "
+        f"{span('random_match_rate', family, decided)}.",
+        "",
+        "**(C)** Fragment mass errors of the correct sequence's b and y ions (monoisotopic, matched at 0.05 Da, within ±50 ppm). "
+        "The shaded bands are ±10 and ±20 ppm. The text gives the median and the range holding the central 95% of the errors. Most datasets "
+        f"are calibrated to within a few ppm, but {slash(widest) if widest else 'one dataset'} spreads to about "
+        f"±{spread.get(widest, 0):.0f} ppm.",
+        "",
+        f"**Why {decided}.** It is the narrowest tolerance that covers the error spread of every dataset (C) and keeps the matches above chance (A). "
+        f"Its random-match rate is close to that of 10 ppm ({span('random_match_rate', family, decided)} vs "
+        f"{span('random_match_rate', family, '10 ppm')}), so it holds for spectra calibrated less well than these at almost no cost. "
+        "The tolerance remains a setting.",
+        "",
+    ])
+
+
 def fmt(value: Any, spec: str = ".2f") -> str:
     return "–" if value is None or (isinstance(value, float) and math.isnan(value)) else format(value, spec)
 
 
 def results_markdown(summary: list[dict[str, Any]], mass_errors: list[dict[str, Any]], choice: dict[str, Any], records: list[dict[str, Any]],
                      provenance: dict[str, Any]) -> str:
-    best = choice["recommended"]
+    best = choice["decision"] or choice["recommended"]
     lines = ["# Annotation tolerance and random-match rate (#207)", "",
              f"Run {provenance['finished']} with proteomics-mcp {provenance['package_version']} (commit {provenance['git_commit']}).", ""]
     counts = defaultdict(lambda: [0, 0])
@@ -586,8 +793,19 @@ def results_markdown(summary: list[dict[str, Any]], mass_errors: list[dict[str, 
     if best:
         rows = [s for s in summary if s["family_set"] == best["family_set"] and s["tolerance"] == best["tolerance"]]
         ref = {s["dataset"]: s for s in summary if s["family_set"] == "all" and s["tolerance"] == tolerance_label(*REFERENCE_TOLERANCE)}
-        lines += [f"**{best['tolerance']}, ion families `{FAMILY_SETS[best['family_set']]}`** "
-                  f"({choice['rule']}).", "",
+        other = choice.get("lowest_rate_without_calibration_condition") or {}
+        spread = choice.get("calibration_spread_ppm", {})
+        widest = max(spread, key=spread.get) if spread else None
+        lines += [f"**Decision: {best['tolerance']}, ion families `{FAMILY_SETS[best['family_set']]}`.** The tolerance stays adjustable.", "",
+                  f"Rule: {choice['rule']}. "
+                  + ("The rule gives the same setting." if choice.get("decision_matches_rule") else
+                     f"**The rule gives {choice['recommended'] and choice['recommended']['tolerance']} here: check the decision.**"), "",
+                  f"Why {best['tolerance']} and not {other.get('tolerance', '10 ppm')}: "
+                  f"{other.get('tolerance', '10 ppm')} has the lowest worst-case random-match rate "
+                  f"({fmt(other.get('max_random_match_rate'), '.1%')}), but {best['tolerance']} is almost as low "
+                  f"({fmt(best.get('max_random_match_rate'), '.1%')}). It also covers the fragment-error spread of every dataset: "
+                  f"the central 95% of the correct b/y errors reaches ±{choice.get('widest_spread_ppm', 0):.0f} ppm in "
+                  f"{DATASETS[widest]['title'] if widest else '–'}. A default should hold for spectra calibrated less well than these.", "",
                   "| Dataset | Matches above chance, vs 0.2.0 default | Random-match rate | Random-match rate, 0.2.0 default (all, 0.05 Da) "
                   "| Matched peaks, correct / shuffled (median) | Recall vs 0.05 Da |",
                   "|---|---|---|---|---|---|"]
@@ -621,7 +839,8 @@ def results_markdown(summary: list[dict[str, Any]], mass_errors: list[dict[str, 
         lines.append(f"| {DATASETS[m['dataset']]['title']} | {m['matches']} | {m['median_ppm']:+.2f} | {m['p2.5_ppm']:+.1f} to {m['p97.5_ppm']:+.1f} | "
                      f"{m['within50_median_ppm']:+.2f}, {m['within50_p2.5_ppm']:+.1f} to {m['within50_p97.5_ppm']:+.1f} | "
                      f"{m['within_5ppm']:.1%} / {m['within_10ppm']:.1%} / {m['within_20ppm']:.1%} |")
-    lines += ["", "## Files", "", "- `figure_207_random_matches.png` / `.pdf`: the curves per dataset",
+    lines += ["", "## Files", "", f"- `{SUPPLEMENTARY_FIGURE}.pdf` / `.png` and `caption.md`: the supplementary figure and its draft caption",
+              "- `figure_207_random_matches.png` / `.pdf`: all curves per dataset",
               "- `summary.csv`: the table above; `per_spectrum.csv`: every spectrum, family set and tolerance",
               "- `mass_errors.csv`, `recommendation.json`, `spectra.jsonl` (the spectra analysed; rerun with `--spectra`), `provenance.json`", ""]
     return "\n".join(lines)
@@ -640,7 +859,8 @@ def provenance_info(args: argparse.Namespace) -> dict[str, Any]:
     return {"package_version": version("proteomics-mcp"), "git_commit": commit, "git_dirty": dirty, "command": " ".join(sys.argv),
             "settings": {"tolerances": [tolerance_label(*t) for t in TOLERANCES], "family_sets": FAMILY_SETS, "max_isotope": MAX_ISOTOPE,
                          "neutral_losses": NEUTRAL_LOSSES, "shuffles": args.shuffles, "per_dataset": args.per_dataset, "seed": SEED,
-                         "recall_target": RECALL_TARGET, "precursor_ppm": PRECURSOR_PPM},
+                         "recall_target": RECALL_TARGET, "precursor_ppm": PRECURSOR_PPM, "calibration_window_ppm": CALIBRATION_WINDOW,
+                         "decision": DECISION},
             "zenodo_record": "23295902"}
 
 
@@ -685,7 +905,9 @@ def main(argv: list[str] | None = None) -> int:
             log(f"  {i}/{len(records)}")
     summary = summarise(per_spectrum, errors)
     mass_errors = mass_error_summary(errors)
-    choice = recommend(summary)
+    choice = recommend(summary, mass_errors)
+    if not choice["decision_matches_rule"]:
+        log(f"WARNING: the rule recommends {choice['recommended']}, not the decided {DECISION}")
     provenance = provenance_info(args) | {"started": started, "finished": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                                           "spectra": len(records)}
     write_csv(per_spectrum, args.out / "per_spectrum.csv")
@@ -694,6 +916,8 @@ def main(argv: list[str] | None = None) -> int:
     (args.out / "recommendation.json").write_text(json.dumps(choice, indent=2), encoding="utf-8")
     (args.out / "provenance.json").write_text(json.dumps(provenance, indent=2), encoding="utf-8")
     plot(summary, errors, args.out / "figure_207_random_matches")
+    supplementary_figure(summary, errors, mass_errors, choice, args.out / SUPPLEMENTARY_FIGURE)
+    (args.out / "caption.md").write_text(caption_markdown(summary, mass_errors, choice, records), encoding="utf-8")
     (args.out / "results.md").write_text(results_markdown(summary, mass_errors, choice, records, provenance), encoding="utf-8")
     best = choice["recommended"]
     log(f"done: {args.out}; recommended {best and (best['tolerance'], best['family_set'])}")

@@ -36,7 +36,8 @@ def test_runs_on_a_tiny_input(tiny_spectra, tmp_path):
     out = tmp_path / "out"
     assert rm.main(["--spectra", str(tiny_spectra), "--out", str(out), "--shuffles", "3"]) == 0
     for name in ("summary.csv", "per_spectrum.csv", "mass_errors.csv", "recommendation.json", "provenance.json", "results.md",
-                 "figure_207_random_matches.png", "figure_207_random_matches.pdf"):
+                 "figure_207_random_matches.png", "figure_207_random_matches.pdf", "supplementary_figure_207.pdf",
+                 "supplementary_figure_207.png", "caption.md"):
         assert (out / name).is_file(), name
     summary = list(csv.DictReader((out / "summary.csv").open(encoding="utf-8")))
     assert len(summary) == len(TINY) * len(rm.FAMILY_SETS) * len(rm.TOLERANCES)
@@ -56,6 +57,9 @@ def test_runs_on_a_tiny_input(tiny_spectra, tmp_path):
         for tolerance in ("5 ppm", "0.05 Da"):
             assert by[(dataset, "hcd", tolerance)] <= by[(dataset, "all", tolerance)]
     assert "## Recommendation" in (out / "results.md").read_text(encoding="utf-8")
+    assert (out / "supplementary_figure_207.pdf").read_bytes().startswith(b"%PDF")
+    caption = (out / "caption.md").read_text(encoding="utf-8")
+    assert "**(A)**" in caption and "**(B)**" in caption and "**(C)**" in caption and "Why 20 ppm" in caption
     assert json.loads((out / "provenance.json").read_text(encoding="utf-8"))["settings"]["shuffles"] == 3
 
 
@@ -100,4 +104,17 @@ def test_recommendation_rule():
 
     summary = [row(d, f, t, r, q) for d in ("a", "b") for f, t, r, q in
                [("all", "0.05 Da", 1.0, 0.5), ("all", "5 ppm", 0.80, 0.1), ("hcd", "10 ppm", 0.97, 0.2), ("hcd", "20 ppm", 0.99, 0.25)]]
-    assert rm.recommend(summary)["recommended"]["tolerance"] == "10 ppm"
+
+    def errors(spread):
+        return [{"dataset": d, "within50_p2.5_ppm": -spread, "within50_p97.5_ppm": spread / 2} for d in ("a", "b")]
+
+    calibrated = rm.recommend(summary, errors(8.0))  # every dataset within +-8 ppm: 10 ppm covers it
+    assert calibrated["recommended"]["tolerance"] == "10 ppm"
+    spread = rm.recommend(summary, errors(18.0))  # one spreads to 18 ppm: 10 ppm does not cover it, 20 ppm does
+    assert spread["recommended"]["tolerance"] == "20 ppm" and spread["decision_matches_rule"]
+    assert spread["lowest_rate_without_calibration_condition"]["tolerance"] == "10 ppm"
+    assert rm.tolerance_ppm("0.05 Da") == float("inf")
+
+
+def test_signed_has_no_negative_zero():
+    assert (rm.signed(-0.02, 1), rm.signed(-2.24, 1), rm.signed(1.01, 1)) == ("0.0", "-2.2", "+1.0")
