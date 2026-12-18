@@ -25,6 +25,13 @@ _SPEC.loader.exec_module(e2e)
     "Error executing tool predict_fragments: TimeoutError: The read operation timed out",
     "Error executing tool retrieve_usi_spectrum: TimeoutError: The read operation timed out",
     "http.client.RemoteDisconnected: Remote end closed connection without response",
+    # Windows (e2e run of 18 December 2026, and the PRIDE FTP download of the same run).
+    ("Error executing tool retrieve_pride_sdrf: URLError: <urlopen error [WinError 10060] A connection attempt failed "
+    "because the connected party did not properly respond after a period of time, or established connection failed "
+    "because connected host has failed to respond>"),
+    "ConnectionResetError: [WinError 10054] An existing connection was forcibly closed by the remote host",
+    ("URLError: <urlopen error [WinError 10061] No connection could be made because the target machine actively "
+    "refused it>"),
 ])
 def test_outages_are_external(message):
     assert e2e.is_external_error(message)
@@ -36,6 +43,8 @@ def test_outages_are_external(message):
     "Error executing tool retrieve_usi_spectrum: HTTPError: HTTP Error 404: Not Found",
     "Error executing tool predict_fragments: ValueError: unknown modification UNIMOD:999999",
     "{'spectral_angle': 0.0006631677227578736, 'cosine_similarity': 0.0009271269154753625}",
+    "OSError: [WinError 1006] The volume for a file has been externally altered",
+    "FileNotFoundError: [WinError 2] The system cannot find the file specified",
 ])
 def test_our_failures_are_not_external(message):
     assert not e2e.is_external_error(message)
