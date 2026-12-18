@@ -236,7 +236,9 @@ _EXTERNAL_ERROR = re.compile(
     r"HTTP Error (?:403|408|425|429|5\d\d)|\b(?:Bad Gateway|Service Unavailable|Gateway Time-?out|Internal Server Error)\b"
     r"|timed out|TimeoutError|Connection(?:Refused|Reset|Aborted)?Error|Connection (?:refused|reset|aborted)"
     r"|RemoteDisconnected|IncompleteRead|Temporary failure in name resolution|Name or service not known|nodename nor servname"
-    r"|getaddrinfo failed|Max retries exceeded|SSLError|UNEXPECTED_EOF|EOF occurred in violation of protocol",
+    r"|getaddrinfo failed|Max retries exceeded|SSLError|UNEXPECTED_EOF|EOF occurred in violation of protocol"
+    # Windows words timeouts, refused and dropped connections as Winsock errors (10053, 10054, 10060, 10061).
+    r"|WinError 100(?:53|54|60|61)\b|did not properly respond after a period of time|actively refused it",
     re.IGNORECASE,
 )
 _EXTERNAL: list[tuple[str, str]] = []
