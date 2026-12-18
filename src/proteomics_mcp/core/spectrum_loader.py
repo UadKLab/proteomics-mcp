@@ -359,6 +359,17 @@ class _TimedPROXIBackend:
         return self.get(usi)
 
 
+def _proxi_ms_level(attributes: list[dict[str, Any]]) -> int | None:
+    """The MS level a PROXI response states (MS:1000511 ms level), or None when it states none or an unreadable one."""
+    for attr in attributes:
+        if attr.get("accession") == "MS:1000511" or str(attr.get("name", "")).lower() == "ms level":
+            try:
+                return int(float(attr.get("value")))
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
 def _proxi_with_timeout(usi: str, backend: str, timeout_seconds: float, pyteomics_usi: Any) -> Any:
     if backend == pyteomics_usi.AGGREGATOR_KEY:
         timed_backends = {
@@ -397,6 +408,14 @@ def retrieve_spectrum_from_usi(usi: str, *, backend: str = "pride", timeout_seco
     if intensity is None:
         intensity = []
     attributes = response.get("attributes") or []
+    # Fragment scoring needs an MS2 spectrum. A provider can return another scan for a USI (PRIDE served MS1 scans for
+    # MS2 USIs of PXD044934 in December 2026, #211); refuse it rather than score it. Providers that state no level pass.
+    ms_level = _proxi_ms_level(attributes if isinstance(attributes, list) else [])
+    if ms_level is not None and ms_level != 2:
+        raise ValueError(
+            f"USI {usi}: {backend} returned an MS{ms_level} spectrum (MS:1000511 ms level = {ms_level}); "
+            "an MS2 spectrum is needed. Check the scan number, or retrieve the spectrum from the raw file."
+        )
     metadata = {
         "usi": usi,
         "backend": backend,
