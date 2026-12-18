@@ -12,6 +12,7 @@ All notable changes to proteomics-mcp are listed here. The format follows [Keep 
 ### Fixed
 
 - **`method://spectrum_conversion_v1` is served:** the resource describing the spectrum converters was in the documentation table but never registered with the MCP server, so clients could not read it ([#166](https://github.com/UadKLab/proteomics-mcp/issues/166)).
+- **The weekly e2e checks score with the examples' own metric profile** ([#210](https://github.com/UadKLab/proteomics-mcp/issues/210)): since the examples were re-scored with `v2` (#192), the checks still scored with `legacy_v1` and compared against the 0.1.x Figure 2 legend, so about 30 checks per machine failed every week. They now read the profile from each payload, and the Figure 2 check uses the 0.2.0 legend. Failures of PRIDE, Koina and the download hosts (HTTP 5xx/403, timeouts, refused connections, corrupted downloads, spectra PRIDE serves at the wrong MS level) are reported as skips starting with `EXTERNAL` and counted at the end of the run, so a failing run points at proteomics-mcp.
 
 ## [0.2.0] - 2026-10-29
 
