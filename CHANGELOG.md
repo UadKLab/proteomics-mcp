@@ -12,6 +12,7 @@ All notable changes to proteomics-mcp are listed here. The format follows [Keep 
 ### Fixed
 
 - **`method://spectrum_conversion_v1` is served:** the resource describing the spectrum converters was in the documentation table but never registered with the MCP server, so clients could not read it ([#166](https://github.com/UadKLab/proteomics-mcp/issues/166)).
+- **Modified peptides predict with MS2PIP in every MCP call** ([#209](https://github.com/UadKLab/proteomics-mcp/issues/209)): the Unimod database that resolves modifications was held in an in-memory SQLite database that only the thread that loaded it could read. The MCP server runs tool calls in worker threads, so after a pause the next call with a modified peptide failed with a masked error (`no such table: Modification` in the server log). The database is now written once per process to a temporary file, and each thread reads it through its own connection. The CLI, one call per process, was not affected.
 
 ## [0.2.0] - 2026-10-29
 
