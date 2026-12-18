@@ -24,9 +24,9 @@ TINY = {  # dataset -> a published example spectrum and its peptide
 @pytest.fixture
 def tiny_spectra(tmp_path):
     path = tmp_path / "spectra.jsonl"
-    with path.open("w") as handle:
+    with path.open("w", encoding="utf-8") as handle:
         for dataset, (payload, peptide) in TINY.items():
-            observed = json.loads((ROOT / "examples" / payload).read_text())["observed"]
+            observed = json.loads((ROOT / "examples" / payload).read_text(encoding="utf-8"))["observed"]
             handle.write(json.dumps({"dataset": dataset, "source": "figure", "psm": payload, "peptidoform": peptide,
                                      "scan_number": observed["scan_number"], "spectrum_source": payload, "observed": observed}) + "\n")
     return path
@@ -38,7 +38,7 @@ def test_runs_on_a_tiny_input(tiny_spectra, tmp_path):
     for name in ("summary.csv", "per_spectrum.csv", "mass_errors.csv", "recommendation.json", "provenance.json", "results.md",
                  "figure_207_random_matches.png", "figure_207_random_matches.pdf"):
         assert (out / name).is_file(), name
-    summary = list(csv.DictReader((out / "summary.csv").open()))
+    summary = list(csv.DictReader((out / "summary.csv").open(encoding="utf-8")))
     assert len(summary) == len(TINY) * len(rm.FAMILY_SETS) * len(rm.TOLERANCES)
     for row in summary:
         if row["tolerance"] == "0.05 Da":
@@ -47,7 +47,7 @@ def test_runs_on_a_tiny_input(tiny_spectra, tmp_path):
             assert float(row["above_chance_kept_vs_default"]) == 1.0
         # the correct sequence matches more peaks than its shuffles, at every setting
         assert float(row["correct_median"]) > float(row["shuffled_median"])
-    per_spectrum = list(csv.DictReader((out / "per_spectrum.csv").open()))
+    per_spectrum = list(csv.DictReader((out / "per_spectrum.csv").open(encoding="utf-8")))
     assert {int(r["shuffles"]) for r in per_spectrum} == {3}
     # narrower tolerances and fewer families never match more peaks
     by = {(r["dataset"], r["family_set"], r["tolerance"]): int(r["correct"]) for r in per_spectrum}
@@ -55,8 +55,8 @@ def test_runs_on_a_tiny_input(tiny_spectra, tmp_path):
         assert by[(dataset, "all", "5 ppm")] <= by[(dataset, "all", "50 ppm")]
         for tolerance in ("5 ppm", "0.05 Da"):
             assert by[(dataset, "hcd", tolerance)] <= by[(dataset, "all", tolerance)]
-    assert "## Recommendation" in (out / "results.md").read_text()
-    assert json.loads((out / "provenance.json").read_text())["settings"]["shuffles"] == 3
+    assert "## Recommendation" in (out / "results.md").read_text(encoding="utf-8")
+    assert json.loads((out / "provenance.json").read_text(encoding="utf-8"))["settings"]["shuffles"] == 3
 
 
 def test_out_must_be_outside_the_repository(tiny_spectra):

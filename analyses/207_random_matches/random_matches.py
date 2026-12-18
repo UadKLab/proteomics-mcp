@@ -254,7 +254,7 @@ def fetch_usi(pride: str, run: str, scan: int, cache: Path, retries: int = 3) ->
 
     path = cache / "usi" / pride / f"{run}.{scan}.json"
     if path.is_file():
-        cached = json.loads(path.read_text())
+        cached = json.loads(path.read_text(encoding="utf-8"))
         return cached or None
     usi = f"mzspec:{pride}:{run}:scan:{scan}"
     for attempt in range(1, retries + 1):
@@ -268,7 +268,7 @@ def fetch_usi(pride: str, run: str, scan: int, cache: Path, retries: int = 3) ->
             time.sleep(5 * attempt)
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(spectrum))
+        path.write_text(json.dumps(spectrum), encoding="utf-8")
         return spectrum or None
     return None
 
@@ -319,7 +319,7 @@ def collect_spectra(args: argparse.Namespace) -> list[dict[str, Any]]:
     for name, spec in DATASETS.items():
         for key in spec["figure_psms"]:
             psm = figures.PSMS[key]
-            payload = json.loads((REPO_ROOT / "examples" / psm["payload"]).read_text())
+            payload = json.loads((REPO_ROOT / "examples" / psm["payload"]).read_text(encoding="utf-8"))
             candidate = figures.with_published_scan(figures.resolve_candidate(supplement, psm, {}), payload)
             records.append({"dataset": name, "source": "figure", "psm": key, "peptidoform": candidate["peptidoform"],
                             "scan_number": int(candidate["scan_number"]), "spectrum_source": f"examples/{psm['payload']}",
@@ -374,7 +374,7 @@ def check_raw_against_published(name: str, spec: dict[str, Any], feather: Path |
         return
     folder = "19_proteome_discoverer_top5" if name == "sbrodae_pd" else "23_sbrodae_casanovo_top5"
     for payload_path in sorted((REPO_ROOT / "examples" / folder).glob("*_payload.json")):
-        published = json.loads(payload_path.read_text())["observed"]
+        published = json.loads(payload_path.read_text(encoding="utf-8"))["observed"]
         converted = load_spectrum_from_table(feather, scan_number=int(published["scan_number"])).model_dump()
         same = (len(published["mz"]) == len(converted["mz"])
                 and all(abs(a - b) < 1e-6 for a, b in zip(published["mz"], converted["mz"]))
@@ -668,11 +668,11 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if args.spectra:
-        records = [json.loads(line) for line in args.spectra.read_text().splitlines() if line.strip()]
+        records = [json.loads(line) for line in args.spectra.read_text(encoding="utf-8").splitlines() if line.strip()]
     else:
         args.cache_dir.mkdir(parents=True, exist_ok=True)
         records = collect_spectra(args)
-        with (args.out / "spectra.jsonl").open("w") as handle:
+        with (args.out / "spectra.jsonl").open("w", encoding="utf-8") as handle:
             handle.writelines(json.dumps(r) + "\n" for r in records)
     log(f"annotating {len(records)} spectra x {len(FAMILY_SETS)} family sets x {len(TOLERANCES)} tolerances x {1 + args.shuffles} sequences")
     per_spectrum: list[dict[str, Any]] = []
@@ -691,10 +691,10 @@ def main(argv: list[str] | None = None) -> int:
     write_csv(per_spectrum, args.out / "per_spectrum.csv")
     write_csv(summary, args.out / "summary.csv")
     write_csv(mass_errors, args.out / "mass_errors.csv")
-    (args.out / "recommendation.json").write_text(json.dumps(choice, indent=2))
-    (args.out / "provenance.json").write_text(json.dumps(provenance, indent=2))
+    (args.out / "recommendation.json").write_text(json.dumps(choice, indent=2), encoding="utf-8")
+    (args.out / "provenance.json").write_text(json.dumps(provenance, indent=2), encoding="utf-8")
     plot(summary, errors, args.out / "figure_207_random_matches")
-    (args.out / "results.md").write_text(results_markdown(summary, mass_errors, choice, records, provenance))
+    (args.out / "results.md").write_text(results_markdown(summary, mass_errors, choice, records, provenance), encoding="utf-8")
     best = choice["recommended"]
     log(f"done: {args.out}; recommended {best and (best['tolerance'], best['family_set'])}")
     return 0
