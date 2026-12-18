@@ -403,6 +403,42 @@ def fmt(value: Any, spec: str = ".3f") -> str:
     return "–" if value is None or (isinstance(value, float) and math.isnan(value)) else format(value, spec)
 
 
+def reading_notes(aucs: list[dict[str, Any]]) -> list[str]:
+    """Two sentences for results.md: how the classic scores compare with the predicted-spectrum metrics (worked out from
+    the AUCs vs the shuffled sequence, so the text cannot drift from the table), and why these AUCs are an upper bound."""
+    shuffled = [a for a in aucs if a["decoy"] == "shuffled" and a["auc"] is not None]
+    datasets = [d for d in DATASETS if any(a["dataset"] == d for a in shuffled)]
+    classic_range: dict[str, list[float]] = {m: [] for m in PREDICTOR_FREE}
+    best_range, exceptions = [], []
+    for dataset in datasets:
+        rows = [a for a in shuffled if a["dataset"] == dataset]
+        predicted = [a for a in rows if a["metric"] not in PREDICTOR_FREE]
+        if not predicted:
+            continue
+        best = max(predicted, key=lambda a: a["auc"])
+        best_range.append(best["auc"])
+        for metric in sorted(PREDICTOR_FREE):
+            row = next((a for a in rows if a["metric"] == metric), None)
+            if row is None:
+                continue
+            classic_range[metric].append(row["auc"])
+            if row["auc"] < (best["ci_low"] if best["ci_low"] is not None else best["auc"]):
+                exceptions.append(f"{METRICS[metric]} on {DATASETS[dataset]['title']} ({row['auc']:.3f} vs {best['auc']:.3f})")
+    span = lambda values: f"{min(values):.3f}–{max(values):.3f}" if values else "–"  # noqa: E731
+    ranges = ", ".join(f"{METRICS[m]} {span(classic_range[m])}" for m in sorted(PREDICTOR_FREE, key=list(METRICS).index))
+    if exceptions:
+        classic = (f"The classic scores, which need no predicted spectrum, separate about as well as the predicted-spectrum metrics here "
+                   f"({ranges}; best predicted-spectrum metric {span(best_range)}), except {'; '.join(exceptions)}.")
+    else:
+        classic = ("The classic scores (XCorr, hyperscore), which need no predicted spectrum, separate as well as or better than the "
+                   "predicted-spectrum metrics here: in every dataset each is above the best predicted-spectrum metric or inside its "
+                   f"95% interval ({ranges}; best predicted-spectrum metric {span(best_range)}).")
+    upper = ("These AUCs are an upper bound compared with a real target/decoy search: each incorrect sequence is the correct peptide "
+             "shuffled or reversed and scored against its own spectrum, not the best-scoring decoy a database search would find "
+             "among many, and the deposited tables contain no engine decoys to use instead.")
+    return [classic, upper]
+
+
 def results_markdown(rows: list[dict[str, Any]], aucs: list[dict[str, Any]], rates: list[dict[str, Any]], cover: list[dict[str, Any]],
                      records: list[dict[str, Any]], models: list[str], provenance: dict[str, Any]) -> str:
     lines = ["# Target/decoy separation of the metrics, per prediction model (#204)", "",
@@ -415,6 +451,7 @@ def results_markdown(rows: list[dict[str, Any]], aucs: list[dict[str, Any]], rat
     lines += ["", *(f"*{text}.*" for name, text in SYNTHETIC.items() if any(c["dataset"] == name for c in cover)),
               "Spectra a model could not score are left out of that model's comparisons. The collision energy is the one the package "
               "resolved for Koina (the spectrum's NCE from its scan filter); MS2PIP takes none.", ""]
+    lines += ["", "## Reading these numbers", "", " ".join(reading_notes(aucs)), ""]
     lines += ["", "## ROC AUC (correct vs shuffled sequence on the same spectrum; 95% bootstrap CI)", ""]
     header = "| Dataset | Metric | " + " | ".join(MODELS[m]["title"] for m in models) + " |"
     lines += [header, "|---|---|" + "---|" * len(models)]
