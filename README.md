@@ -47,7 +47,7 @@ For an MCP client, launch `proteomics-mcp serve` over stdio; see [Use With An Ag
 - Python 3.11, 3.12, 3.13 or 3.14 on Linux (x86-64), macOS or Windows (x86-64).
 - Linux: glibc 2.28 or newer; Python 3.13 and 3.14 need glibc 2.34 or newer (e.g. Ubuntu 22.04+, Debian 12+, RHEL 9+), because `pyopenms` publishes no older wheels for them.
 - macOS: Apple silicon needs macOS 14 or newer. Intel Macs need macOS 13 or newer and Python 3.11–3.13; `numba` publishes no Intel macOS wheels for Python 3.14.
-- macOS, for local MS2PIP prediction: install the OpenMP runtime with `brew install libomp`. Without it, MS2PIP tools report an error asking you to install it; everything else works.
+- macOS: nothing extra for local MS2PIP prediction. proteomics-mcp installs an XGBoost release that ships its own OpenMP runtime. Do not add another OpenMP runtime (such as Homebrew's libomp) to its environment: two in one process can abort it with OpenMP Error #15.
 
 ### Develop from source
 

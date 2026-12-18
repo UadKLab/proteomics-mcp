@@ -194,9 +194,25 @@ def sanitized(text: str) -> str:
     return text
 
 
-# MS2PIP's xgboost links @rpath/libomp.dylib; on macOS it resolves to the copy pyOpenMS ships, which the package loads first
+# Up to 0.2.0, MS2PIP's xgboost linked @rpath/libomp.dylib, which on macOS resolved to the copy pyOpenMS ships (loaded first)
 OPENMP_MACOS = ("- **OpenMP (macOS):** MS2PIP's xgboost uses the OpenMP runtime bundled with pyOpenMS, so no separate libomp is "
                 "installed. Installing a second one (e.g. `brew install libomp`) can abort with OpenMP Error #15 (\"libomp already initialized\").")
+# From 0.2.1 (#195), xgboost 2.0.x brings its own runtime on macOS, and prediction never imports pyOpenMS
+OPENMP_MACOS_XGBOOST = ("- **OpenMP (macOS):** MS2PIP's xgboost uses the OpenMP runtime it ships (xgboost 2.0.x); prediction and "
+                        "scoring do not load pyOpenMS, so the run held one OpenMP runtime and no separate libomp was installed.")
+
+
+def _openmp_note(figures: dict) -> list[str]:
+    if not str(figures.get("platform", "")).lower().startswith(("macos", "darwin")):
+        return []
+    package = str((figures.get("package") or {}).get("proteomics-mcp", ""))
+    try:
+        from packaging.version import Version
+
+        pyopenms_runtime = Version(package) <= Version("0.2.0")
+    except Exception:  # an unparsable version: describe the current package
+        pyopenms_runtime = False
+    return [OPENMP_MACOS if pyopenms_runtime else OPENMP_MACOS_XGBOOST]
 
 
 def provenance_markdown(figures: dict, release: str, build_command: str, packaging: dict | None = None, validation: bool = False,
@@ -215,7 +231,7 @@ def provenance_markdown(figures: dict, release: str, build_command: str, packagi
         f"- **Python:** {figures.get('python')} ({sanitized(figures.get('platform', ''))}).",
         "- **Environment:** `regeneration/uv.lock` (the checkout's lock file), `regeneration/requirements_figures.txt` (the lock with "
         "MS2PIP and the figure tools pinned) and `regeneration/environment.txt` (every installed package).",
-        *([OPENMP_MACOS] if str(figures.get("platform", "")).lower().startswith(("macos", "darwin")) else []),
+        *_openmp_note(figures),
         *([f"- **Packaging:** `scripts/build_zenodo_package.py` at `{packaging.get('describe')}` (commit `{packaging.get('sha')}`"
            f"{', with uncommitted changes' if packaging.get('dirty') else ''})."] if packaging else []),
         *(["- **Engine-score validation:** `validation/`, from `validation/engine_scores/validate.py` run by the packaging step "

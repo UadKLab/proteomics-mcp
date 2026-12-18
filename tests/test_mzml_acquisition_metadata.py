@@ -7,13 +7,16 @@ cvParams with ElementTree, independently of pyOpenMS.
 
 from __future__ import annotations
 
+import importlib.util
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-pytest.importorskip("pyopenms")
+# find_spec, not importorskip: importing pyOpenMS here would load its OpenMP runtime into the test process (#195)
+if importlib.util.find_spec("pyopenms") is None:
+    pytest.skip("pyOpenMS is not installed", allow_module_level=True)
 
 from proteomics_mcp.core.spectrum_loader import mzml_to_feather
 

@@ -6,7 +6,7 @@ proteomics-mcp runs locally as an MCP server over stdio. Every client below star
 uvx proteomics-mcp@0.2.0 serve
 ```
 
-`uvx` comes with [uv](https://docs.astral.sh/uv/getting-started/installation/). It installs the pinned release from PyPI into a cached environment on first use, so the first start takes a minute. Pin the version, as shown here, so that results are reproducible. On macOS, install the OpenMP runtime once for local MS2PIP prediction: `brew install libomp`.
+`uvx` comes with [uv](https://docs.astral.sh/uv/getting-started/installation/). It installs the pinned release from PyPI into a cached environment on first use, so the first start takes a minute. Pin the version, as shown here, so that results are reproducible. Nothing else needs to be installed, also on macOS: local MS2PIP prediction uses the OpenMP runtime that ships with XGBoost.
 
 Do not run `proteomics-mcp serve` in a terminal by itself; it waits for JSON-RPC messages from a client.
 

@@ -4,6 +4,7 @@ reports what it matched and the retention-time unit it used (#146)."""
 from __future__ import annotations
 
 import gzip
+import importlib.util
 import json
 import shutil
 from pathlib import Path
@@ -50,7 +51,8 @@ def test_candidate_run_prefers_the_experiment_then_the_spectrum_id():
 
 
 def test_gzipped_mzml_gets_the_run_name_of_the_uncompressed_file(tmp_path):
-    pytest.importorskip("pyopenms")
+    if importlib.util.find_spec("pyopenms") is None:  # not importorskip: keep pyOpenMS out of this process (#195)
+        pytest.skip("pyOpenMS is not installed")
     gz = tmp_path / "SF_rep1.mzML.gz"
     with (FIXTURES / "mzml_isolation_injection.mzML").open("rb") as source, gzip.open(gz, "wb") as target:
         shutil.copyfileobj(source, target)

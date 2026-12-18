@@ -65,7 +65,7 @@ def test_ms2pip_missing_libomp_on_macos_raises_actionable_error(monkeypatch, cal
     _break_ms2pip_import(monkeypatch, LIBOMP_LOAD_ERROR)
     monkeypatch.setattr(sys, "platform", "darwin")
 
-    with pytest.raises(MissingOpenMPError, match="brew install libomp") as excinfo:
+    with pytest.raises(MissingOpenMPError, match="ships its own runtime") as excinfo:
         call()
     assert "libomp" in str(excinfo.value.__cause__)
 

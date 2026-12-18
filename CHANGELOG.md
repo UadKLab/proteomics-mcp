@@ -12,6 +12,13 @@ All notable changes to proteomics-mcp are listed here. The format follows [Keep 
 ### Fixed
 
 - **`method://spectrum_conversion_v1` is served:** the resource describing the spectrum converters was in the documentation table but never registered with the MCP server, so clients could not read it ([#166](https://github.com/UadKLab/proteomics-mcp/issues/166)).
+- **Local MS2PIP works on macOS after a plain install, with one OpenMP runtime** ([#195](https://github.com/UadKLab/proteomics-mcp/issues/195)): a fresh `uvx`/`pip` install of 0.2.0 on Apple silicon could not predict with MS2PIP. XGBoost found no OpenMP runtime: pyOpenMS 3.6 ships one that XGBoost cannot reuse, and the error message advised installing Homebrew's libomp, which can abort a process that already holds pyOpenMS's runtime (OpenMP Error #15). Now:
+  - on macOS, proteomics-mcp requires xgboost 2.0.x, whose wheels ship their own OpenMP runtime; nothing else needs to be installed;
+  - prediction and scoring no longer import pyOpenMS, which psm_utils would otherwise load for its idXML reader;
+  - on macOS, mzML conversion with pyOpenMS runs in a separate process, so a server that converts and then scores holds one OpenMP runtime;
+  - no message or page advises installing libomp. A new CI job, *MS2PIP on macOS (Apple silicon)*, scores the Figure 2 PSM with local MS2PIP through the CLI and over MCP on a runner without Homebrew libomp. `scripts/check_ms2pip_macos.py` runs the same check on any Mac.
+
+  The lock file now resolves xgboost 2.0.3 on every platform; MS2PIP predictions are unchanged (the tests that re-score the example payloads with live MS2PIP pass).
 
 ## [0.2.0] - 2026-10-29
 

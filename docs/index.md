@@ -19,7 +19,7 @@ To run the server from an MCP-capable client without installing it in the curren
 uvx proteomics-mcp serve
 ```
 
-Platform requirements (glibc for Python 3.13+ on Linux, macOS versions, and `brew install libomp` for local MS2PIP on macOS) are listed in the [README](https://github.com/UadKLab/proteomics-mcp#requirements).
+Platform requirements (glibc for Python 3.13+ on Linux, macOS versions) are listed in the [README](https://github.com/UadKLab/proteomics-mcp#requirements).
 
 The server uses stdio and must be launched by an MCP client, not run interactively in a terminal. For Claude Desktop, the [GitHub release](https://github.com/UadKLab/proteomics-mcp/releases) also contains a `.mcpb` extension.
 
