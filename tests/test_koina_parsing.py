@@ -145,6 +145,37 @@ def test_prosit_limits_are_checked_before_sending(peptidoform, charge, message):
     koina._validate_prosit_constraints(peptidoform, charge, "ms2pip_HCD2021")  # other models are not limited here
 
 
+THIRTEEN_RESIDUES_THREE_MODIFICATIONS = "AC[UNIMOD:4]DEM[UNIMOD:35]FGHC[UNIMOD:4]KLNR"
+THIRTY_ONE_RESIDUES = "LGEHNIDVLEGNEQFINAAKIITHPNFNGNT"
+
+
+def test_prosit_length_counts_residues_not_modification_letters():
+    # Counting capital letters gave 31 here (13 residues + "UNIMOD" three times): issue #222.
+    assert koina._count_residues(THIRTEEN_RESIDUES_THREE_MODIFICATIONS) == 13
+    koina._validate_prosit_constraints(THIRTEEN_RESIDUES_THREE_MODIFICATIONS, 2, "Prosit_2020_intensity_HCD")
+    assert len(THIRTY_ONE_RESIDUES) == 31
+    with pytest.raises(ValueError, match="length <= 30 residues; got 31"):
+        koina._validate_prosit_constraints(THIRTY_ONE_RESIDUES, 3, "Prosit_2020_intensity_HCD")
+
+
+@pytest.mark.parametrize("spelling", ["[UNIMOD:1]-", "[Acetyl]-", "[+42.011]-", "[UNIMOD:1]"])
+def test_n_terminal_acetylation_is_sent_as_koina_expects_and_is_not_a_residue(monkeypatch, tmp_path, spelling):
+    # Koina reads N-terminal modifications as "[UNIMOD:1]-PEPTIDE". Prosit_2025_intensity_22PTM, _40PTM and _MultiFrag
+    # accept it; Prosit_2020_intensity_HCD refuses it, and that refusal stays Koina's.
+    thirty = "M[UNIMOD:35]" + "PEPTIDEK" * 3 + "AAAAC[UNIMOD:4]"
+    sent = []
+
+    def capture(items, **kwargs):
+        sent.extend(items)
+        raise RuntimeError("stop before the network")
+
+    monkeypatch.setattr(koina, "_request_koina_predictions", capture)
+    with pytest.raises(RuntimeError, match="stop before the network"):
+        koina.predict_fragments_koina_batch([(spelling + thirty, 2)], model="Prosit_2025_intensity_22PTM", cache_dir=str(tmp_path))
+    assert sent == [("[UNIMOD:1]-" + thirty, 2)]
+    assert koina._count_residues(sent[0][0]) == 30
+
+
 def test_the_default_cache_is_in_the_temporary_directory(monkeypatch, tmp_path):
     monkeypatch.setattr(koina.tempfile, "gettempdir", lambda: str(tmp_path))
 
