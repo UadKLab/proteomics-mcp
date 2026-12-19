@@ -60,13 +60,13 @@ def test_reading_notes_follow_the_aucs():
     level = [row("hela_instanovo", "prosit", "spectral_angle", 0.99), row("hela_instanovo", "ms2pip", "xcorr", 0.985),
              row("hela_instanovo", "ms2pip", "hyperscore", 0.995)]
     classic, upper = td.reading_notes(level)
-    assert "as well as or better" in classic and "XCorr 0.985–0.985" in classic and "upper bound" in upper
+    assert "comparable to the predicted-spectrum metrics here (overlapping 95% CIs)" in classic and "XCorr 0.985–0.985" in classic and "upper bound" in upper
     below = level[:2] + [row("hela_instanovo", "ms2pip", "hyperscore", 0.90)]
     classic, _ = td.reading_notes(below)
     assert "except Hyperscore on HeLa, InstaNovo (0.900 vs 0.990)" in classic
     close = level[:2] + [row("hela_instanovo", "ms2pip", "hyperscore", 0.975)]  # below the best's interval, but its own overlaps
     classic, _ = td.reading_notes(close)
-    assert "as well as or better" in classic
+    assert "comparable to the predicted-spectrum metrics here (overlapping 95% CIs)" in classic
 
 
 def test_reversed_and_shuffled_keep_mass_c_terminus_and_modifications():
@@ -93,3 +93,11 @@ def test_auc_and_bootstrap():
 def test_unknown_model_is_refused(tiny_spectra, tmp_path):
     with pytest.raises(SystemExit):
         td.parse_args(["--spectra", str(tiny_spectra), "--out", str(tmp_path / "o"), "--models", "prosit2019"])
+
+
+def test_collision_energy_note_names_the_energy_used():
+    rates = [{"dataset": "arabidopsis_fragpipe", "model": "prosit", "decoy": "shuffled", "threshold": 0.8, "tpr": 0.152}]
+    cover = [{"dataset": "arabidopsis_fragpipe", "model": "prosit", "collision_energy": "27"}]
+    note = td.collision_energy_note(rates, cover)
+    assert "keeps 15% of the correct PSMs at SA ≥ 0.8" in note and "NCE 27" in note
+    assert td.collision_energy_note(rates, []) is None
