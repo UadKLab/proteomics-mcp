@@ -21,9 +21,12 @@ the spectrum's support for one peptide over the other is evidence, not proof.
   (265 MB) and converts it with ThermoRawFileParser, as in `analyses/207_random_matches`. The converted spectra are
   checked peak for peak against the published ones in `examples/19_proteome_discoverer_top5`.
 
-The deposited Casanovo predictions cover the spectra PD identified: every prediction has the precursor of a PD PSM,
+## Limitation: Casanovo's coverage
+
+The deposited Casanovo results cover only the spectra PD identified: every prediction has the precursor of a PD PSM,
 and each carries PD's peptide as its label (`targets`). The run therefore cannot show spectra identified by Casanovo
-alone. The count is reported (0), not assumed.
+alone. The "Casanovo only" count is reported as measured (0), and it says nothing about what Casanovo would find on the
+spectra PD did not identify. That question needs Casanovo run on every MS2 spectrum of the RAW file.
 
 ## Method
 
@@ -49,14 +52,24 @@ alone. The count is reported (0), not assumed.
    - Metrics: spectral angle, matched-ion fraction, explained intensity, XCorr and hyperscore. XCorr and hyperscore
      need no prediction.
    - The Koina collision energy is the spectrum's NCE, from its scan filter.
+   - A Koina request that fails (timeout, DNS, HTTP 5xx) is tried up to six times, with waits of 5, 10, 20, 40 and
+     60 s; an HTTP 4xx refusal is not retried. What still fails is recorded, and `coverage.csv` groups the reasons
+     (for example, every "Koina not reachable" together, and the modifications Prosit does not take with a count
+     each).
    - Prosit's limits are checked before asking Koina, and a peptide outside them is recorded with the reason:
      - at most 30 residues and charge 6;
      - only Met oxidation and Cys carbamidomethylation, so Casanovo's deamidation, carbamylation and N-terminal
        modifications are not scored by Prosit.
 5. **Disagreements.** For each metric and model, the script counts how often the spectrum supports PD's or Casanovo's
-   peptide better, and whether each peptide fits the precursor mass (within 20 ppm after the package's isotope
-   correction). Agreement and the Casanovo-better share are reported by Casanovo's sequence probability and by PD's
-   Percolator PEP.
+   peptide better.
+   - It checks whether each peptide fits the precursor mass (within 20 ppm after the package's isotope correction),
+     and splits the disagreements by whether Casanovo's peptide fits. A peptide that does not fit is a different
+     molecule from the one isolated, however well its fragments match.
+   - Agreement and the Casanovo-better share are reported by Casanovo's sequence probability and by PD's Percolator
+     PEP.
+   - The disagreements at Casanovo probability ≥ 0.9 are listed one by one (`candidates.csv`). They are candidates for
+     a closer look, not conclusions: a better spectral angle for Casanovo's peptide does not make it correct, and PD's
+     peptide passed Percolator at q ≤ 0.01.
 6. **Figure.**
    - (A) The overlap.
    - (B) Spectral-angle distributions per model:
@@ -104,7 +117,8 @@ Everything is written to `--out`, which must be outside the repository:
 | `overlap.csv` | the overlap counts |
 | `scores.csv` | every candidate, model and metric |
 | `metric_summary.csv` | median and quartiles of each metric per group |
-| `disagreements.csv` | which candidate the spectrum supports, per metric and model |
+| `disagreements.csv` | which candidate the spectrum supports, per metric, model, kind of disagreement and whether Casanovo's peptide fits the precursor |
+| `candidates.csv` | the disagreements at Casanovo probability ≥ 0.9, one row each |
 | `by_confidence.csv` | the same by the engines' own scores |
 | `coverage.csv` | what each model could not score, and why |
 | `spectra.jsonl.gz` | the spectra of the shared scans |

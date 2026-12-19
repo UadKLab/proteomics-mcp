@@ -25,6 +25,7 @@ CASANOVO = {
     25242: None,  # no prediction
 }
 MS2_SCANS = 10
+HIGH_CONFIDENCE = 17557  # Casanovo is sure of its (different) peptide here: listed in candidates.csv
 
 
 @pytest.fixture
@@ -53,7 +54,7 @@ def tiny(tmp_path):
             if prediction is None:
                 continue
             candidate = payloads[scan]["metrics"]["candidate"]
-            writer.writerow([index, prediction, candidate["peptidoform"], -0.5 if prediction else "", bool(prediction),
+            writer.writerow([index, prediction, candidate["peptidoform"], (-0.01 if scan == HIGH_CONFIDENCE else -0.5) if prediction else "", bool(prediction),
                              f"{float(candidate['precursor_mz']):.5f}", candidate["precursor_charge"], ce.RUN])
 
     spectra = tmp_path / "spectra.jsonl"
@@ -70,7 +71,7 @@ def test_runs_on_a_tiny_input(tiny, tmp_path):
     assert ce.main(["--out", str(out), "--pd-table", str(pd_table), "--casanovo-table", str(casanovo_table), "--spectra", str(spectra),
                     "--models", "mock"]) == 0
     for name in ("joined.csv", "unplaced.csv", "overlap.csv", "scores.csv", "metric_summary.csv", "disagreements.csv", "by_confidence.csv",
-                 "coverage.csv", "provenance.json", "results.md", "spectra.jsonl.gz", "figure_206_cross_engine.pdf", "figure_206_cross_engine.png"):
+                 "coverage.csv", "candidates.csv", "provenance.json", "results.md", "spectra.jsonl.gz", "figure_206_cross_engine.pdf", "figure_206_cross_engine.png"):
         assert (out / name).is_file(), name
     joined = {int(r["scan_number"]): r for r in csv.DictReader((out / "joined.csv").open(encoding="utf-8"))}
     assert {s: r["category"] for s, r in joined.items()} == {
@@ -85,6 +86,16 @@ def test_runs_on_a_tiny_input(tiny, tmp_path):
     assert not any(r.get("error") for r in scores)
     results = (out / "results.md").read_text(encoding="utf-8")
     assert "not ground truth" in results and "Casanovo alone" in results and "Examples in panel C" in results
+    assert "Limitation: Casanovo's coverage" in results and "candidates, not conclusions" in results
+    assert "Split by whether Casanovo's peptide fits the precursor mass" in results
+    candidates = list(csv.DictReader((out / "candidates.csv").open(encoding="utf-8")))
+    assert [int(r["scan_number"]) for r in candidates] == [HIGH_CONFIDENCE]
+    wins = list(csv.DictReader((out / "disagreements.csv").open(encoding="utf-8")))
+    assert {r["casanovo_precursor"] for r in wins} == {"any", "fits", "does not fit"}
+    for row in (r for r in wins if r["disagreement"] == "all" and r["metric"] == "spectral_angle"):
+        split = [w for w in wins if (w["model"], w["metric"], w["disagreement"]) == (row["model"], row["metric"], "all")]
+        if row["casanovo_precursor"] == "any":
+            assert int(row["pairs"]) == sum(int(w["pairs"]) for w in split if w["casanovo_precursor"] != "any") == 2
 
 
 def test_compare_and_join_rules():
@@ -103,3 +114,20 @@ def test_prosit_limits_are_checked_before_asking_koina():
     assert ce.unsupported("prosit", "A" * 31, 2).startswith("longer")
     assert ce.unsupported("prosit", "PEPM[UNIMOD:35]C[UNIMOD:4]K", 2) is None
     assert ce.unsupported("ms2pip", "PEPTN[UNIMOD:7]K", 2) is None
+
+
+def test_not_scored_reasons_are_grouped():
+    scores = [{"model": "prosit", "error": e} for e in (
+        "modification Prosit 2020 does not take (UNIMOD:7)", "modification Prosit 2020 does not take (UNIMOD:1, UNIMOD:7)",
+        "URLError: <urlopen error [Errno 8] nodename nor servname provided>", "TimeoutError: timed out",
+        "ValueError: Prosit_2020_intensity_HCD currently expects peptide length <= 30 residues; got 31.",
+        "ValueError: Prosit_2020_intensity_HCD currently expects peptide length <= 30 residues; got 34.")] + [{"model": "prosit"}]
+    (row,) = ce.coverage(scores, ["prosit"])
+    assert (row["scored"], row["not_scored"]) == (1, 6)
+    assert "2 modification Prosit 2020 does not take (UNIMOD:7 2, UNIMOD:1 1)" in row["reasons"]
+    assert f"2 Koina not reachable after {ce.KOINA_TRIES} tries" in row["reasons"]
+    assert "2 ValueError: Prosit_2020_intensity_HCD currently expects peptide length <= 30 residues; got N." in row["reasons"]
+
+
+def test_koina_retries_wait_longer_each_time():
+    assert [ce.retry_wait(a) for a in range(1, ce.KOINA_TRIES)] == [5, 10, 20, 40, 60]

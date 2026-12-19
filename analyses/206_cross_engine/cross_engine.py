@@ -61,6 +61,7 @@ PREDICTOR_FREE = {"xcorr", "hyperscore"}  # computed on the theoretical b/y ions
 EXTRA = ["cosine_similarity", "matched_ion_count", "precursor_mass_error_corrected_ppm", "precursor_isotope_error"]
 PROSIT_MODIFICATIONS = {"UNIMOD:35", "UNIMOD:4"}  # what Prosit 2020 HCD takes on Koina; anything else is refused (HTTP 400)
 PROSIT_MAX_LENGTH, PROSIT_MAX_CHARGE = 30, 6
+KOINA_TRIES = 6  # Koina (or DNS) fails now and then; the waits between tries are 5, 10, 20, 40 and 60 s
 PRECURSOR_PPM = 20.0  # a candidate "fits the precursor" within this, after the isotope correction the package applies
 CATEGORIES = {
     "agree": "Same peptide",
@@ -68,6 +69,8 @@ CATEGORIES = {
     "sequence": "Different sequence",
 }
 CASANOVO_BINS = [0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0]
+CANDIDATE_PROBABILITY = 0.9  # disagreements at or above this Casanovo probability are listed one by one (candidates.csv)
+FIT_GROUPS = ("any", "fits", "does not fit")  # Casanovo's peptide and the precursor mass
 PEP_BINS = [0.0, 1e-4, 1e-3, 1e-2, 1.0]
 SEED = 206
 
@@ -291,6 +294,10 @@ def candidates(row: dict[str, Any]) -> dict[str, str]:
     return {"pd": row["pd_peptidoform"], "casanovo": row["casanovo_peptidoform"]}
 
 
+def retry_wait(attempt: int) -> float:
+    return min(60.0, 5.0 * 2 ** (attempt - 1))
+
+
 def score_one(observed: dict[str, Any], peptidoform: str, charge: int, model: str, config_path: str | None,
               full: bool = False) -> dict[str, Any]:
     from proteomics_mcp.tools.workflows import score_spectrum_tool
@@ -300,7 +307,7 @@ def score_one(observed: dict[str, Any], peptidoform: str, charge: int, model: st
         return {"error": reason}
     candidate = {"candidate_id": peptidoform, "source_engine": "analysis_206", "peptidoform": peptidoform, "precursor_charge": charge}
     out: dict[str, Any] = {}
-    for attempt in range(1, 4):
+    for attempt in range(1, KOINA_TRIES + 1):
         try:
             result = score_spectrum_tool(candidate, observed, predictor_backend=MODELS[model]["predictor_backend"],
                                          predictor_model=MODELS[model]["predictor_model"], config_path=config_path)
@@ -308,7 +315,10 @@ def score_one(observed: dict[str, Any], peptidoform: str, charge: int, model: st
             return {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
         except Exception as exc:  # noqa: BLE001 - Koina times out or answers 5xx now and then; retried
             out = {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
-            time.sleep(3 * attempt)
+            if 400 <= getattr(exc, "code", 0) < 500:  # an HTTP 4xx refusal does not change on a second try
+                return out
+            if attempt < KOINA_TRIES:
+                time.sleep(retry_wait(attempt))
             continue
         if full:
             return result
@@ -393,29 +403,40 @@ def metric_summary(scores: list[dict[str, Any]], models: list[str]) -> list[dict
     return out
 
 
+def casanovo_fits(scores: list[dict[str, Any]]) -> dict[int, bool]:
+    """Per disagreement scan, whether Casanovo's peptide fits the precursor mass (model-independent: any model's row)."""
+    out: dict[int, bool] = {}
+    for row in scores:
+        if row["role"] == "casanovo" and row.get("precursor_mass_error_corrected_ppm") not in (None, ""):
+            out.setdefault(row["scan_number"], abs(float(row["precursor_mass_error_corrected_ppm"])) <= PRECURSOR_PPM)
+    return out
+
+
 def winners(scores: list[dict[str, Any]], joined: list[dict[str, Any]], models: list[str]) -> list[dict[str, Any]]:
-    """Where the engines disagree: which candidate the spectrum supports better, per model, metric and kind of
-    disagreement (both candidates scored by that model)."""
+    """Where the engines disagree: which candidate the spectrum supports better, per model, metric, kind of
+    disagreement and whether Casanovo's peptide fits the precursor mass (both candidates scored by that model)."""
     paired = by_scan(scores)
     kind = {r["scan_number"]: r["category"] for r in joined}
+    fits = casanovo_fits(scores)
     out = []
-    for model in models:
-        for metric in METRICS:
-            for group in ("sequence", "modifications", "all"):
-                diffs = []
-                for (scan, m), roles in paired.items():
-                    if m != model or "agree" in roles or (group != "all" and kind[scan] != group):
-                        continue
-                    a, b = _value(roles.get("pd"), metric), _value(roles.get("casanovo"), metric)
-                    if a is not None and b is not None:
-                        diffs.append(b - a)
-                n = len(diffs)
-                out.append({"model": model, "metric": metric, "disagreement": group, "pairs": n,
-                            "pd_better": sum(d < -1e-9 for d in diffs), "casanovo_better": sum(d > 1e-9 for d in diffs),
-                            "tie": sum(abs(d) <= 1e-9 for d in diffs),
-                            "pd_better_fraction": sum(d < -1e-9 for d in diffs) / n if n else None,
-                            "casanovo_better_fraction": sum(d > 1e-9 for d in diffs) / n if n else None,
-                            "median_difference_casanovo_minus_pd": statistics.median(diffs) if diffs else None})
+    for model, metric, group, fit in ((m, x, g, f) for m in models for x in METRICS for g in ("sequence", "modifications", "all")
+                                      for f in FIT_GROUPS):
+        diffs = []
+        for (scan, m), roles in paired.items():
+            if m != model or "agree" in roles or (group != "all" and kind[scan] != group):
+                continue
+            if fit != "any" and fits.get(scan) != (fit == "fits"):
+                continue
+            a, b = _value(roles.get("pd"), metric), _value(roles.get("casanovo"), metric)
+            if a is not None and b is not None:
+                diffs.append(b - a)
+        n = len(diffs)
+        out.append({"model": model, "metric": metric, "disagreement": group, "casanovo_precursor": fit, "pairs": n,
+                    "pd_better": sum(d < -1e-9 for d in diffs), "casanovo_better": sum(d > 1e-9 for d in diffs),
+                    "tie": sum(abs(d) <= 1e-9 for d in diffs),
+                    "pd_better_fraction": sum(d < -1e-9 for d in diffs) / n if n else None,
+                    "casanovo_better_fraction": sum(d > 1e-9 for d in diffs) / n if n else None,
+                    "median_difference_casanovo_minus_pd": statistics.median(diffs) if diffs else None})
     return out
 
 
@@ -429,6 +450,32 @@ def precursor_fit(scores: list[dict[str, Any]], joined: list[dict[str, Any]]) ->
         seen.add((row["scan_number"], row["role"]))
         fits[row["role"]]["fits" if abs(float(row["precursor_mass_error_corrected_ppm"])) <= PRECURSOR_PPM else "does not fit"] += 1
     return {role: dict(counter) for role, counter in fits.items()}
+
+
+def candidates_table(joined: list[dict[str, Any]], scores: list[dict[str, Any]], models: list[str]) -> list[dict[str, Any]]:
+    """The disagreements where Casanovo is most sure of its peptide, one row each: candidates for a closer look."""
+    paired = by_scan(scores)
+    fits = casanovo_fits(scores)
+    out = []
+    for r in joined:
+        if r["category"] not in CATEGORIES or r["category"] == "agree" or r["casanovo_probability"] is None:
+            continue
+        if float(r["casanovo_probability"]) < CANDIDATE_PROBABILITY:
+            continue
+        entry = {"scan_number": r["scan_number"], "precursor_charge": r["precursor_charge"], "category": r["category"],
+                 "pd_peptidoform": r["pd_peptidoform"], "casanovo_peptidoform": r["casanovo_peptidoform"],
+                 "casanovo_probability": r["casanovo_probability"], "pd_pep": r["pd_pep"], "casanovo_fits_precursor": fits.get(r["scan_number"])}
+        for role in ("pd", "casanovo"):
+            any_row = next((paired[(r["scan_number"], m)].get(role) for m in models if paired.get((r["scan_number"], m), {}).get(role)), None)
+            entry[f"{role}_precursor_ppm"] = None if any_row is None else _float(any_row.get("precursor_mass_error_corrected_ppm"))
+        for metric, model_list in (("spectral_angle", models), ("xcorr", models[:1]), ("hyperscore", models[:1])):
+            for model in model_list:
+                roles = paired.get((r["scan_number"], model), {})
+                suffix = "" if metric in PREDICTOR_FREE else f"_{model}"
+                for role in ("pd", "casanovo"):
+                    entry[f"{role}_{metric}{suffix}"] = _value(roles.get(role), metric)
+        out.append(entry)
+    return sorted(out, key=lambda e: (-float(e["casanovo_probability"]), e["scan_number"]))
 
 
 def _bin_label(low: float, high: float, scientific: bool) -> str:
@@ -666,11 +713,34 @@ def fmt(value: Any, spec: str = ".3f") -> str:
     return "–" if value is None else format(value, spec)
 
 
+METRIC_FORMAT = {"xcorr": ".2f", "hyperscore": ".1f"}  # the fraction metrics keep three decimals
+
+
+def fmt_metric(value: Any, metric: str) -> str:
+    return fmt(value, METRIC_FORMAT.get(metric, ".3f"))
+
+
 def pct(value: Any) -> str:
     return "–" if value is None else f"{value:.0%}"
 
 
-def results_markdown(joined, unplaced, over, summary, wins, fits, confidence, shown, models, provenance, coverage) -> str:
+def _win(wins: list[dict[str, Any]], model: str, metric: str, group: str, fit: str) -> dict[str, Any] | None:
+    return next((x for x in wins if (x["model"], x["metric"], x["disagreement"], x["casanovo_precursor"]) == (model, metric, group, fit)), None)
+
+
+def _better(w: dict[str, Any] | None) -> str:
+    return f"{pct(w['pd_better_fraction'])} / {pct(w['casanovo_better_fraction'])} (n {w['pairs']:,})" if w and w["pairs"] else "–"
+
+
+def casanovo_coverage(over: list[dict[str, Any]]) -> str:
+    count = {r["group"]: r["scans"] for r in over}
+    return ("**Limitation: Casanovo's coverage.** The deposited Casanovo results cover only the spectra PD identified: every "
+            "prediction has the precursor of a PD PSM and carries PD's peptide as its label. Spectra identified by Casanovo alone "
+            f"therefore cannot be shown with these data; the \"Casanovo only\" count ({count.get('casanovo_only', 0):,}) says nothing "
+            f"about what Casanovo would find on the {count.get('neither', 0):,} MS2 spectra PD did not identify.")
+
+
+def results_markdown(joined, unplaced, over, summary, wins, fits, confidence, shown, models, provenance, coverage, candidates) -> str:
     counts = Counter(r["category"] for r in joined)
     shared = sum(counts[c] for c in CATEGORIES)
     il_only = sum(1 for r in joined if r.get("il_only"))
@@ -691,8 +761,7 @@ def results_markdown(joined, unplaced, over, summary, wins, fits, confidence, sh
              f"{links.get('linked', 0):,} predictions are placed this way and {links.get('linked (initiator Met)', 0):,} more where PD "
              "reports the protein N-terminal Met as removed and the label keeps it. "
              + "; ".join(f"{v:,} {k}" for k, v in sorted(status.items())) + ("." if status else ""), "",
-             "Every Casanovo prediction has the precursor of a PD PSM: the deposited Casanovo results cover the spectra PD identified, so "
-             "this run cannot show spectra identified by Casanovo alone.", "",
+             casanovo_coverage(over), "",
              "## Overlap", "", "| Scans | Count |", "|---|---|"]
     for r in over:
         if r["group"] != "total":
@@ -713,7 +782,8 @@ def results_markdown(joined, unplaced, over, summary, wins, fits, confidence, sh
             cells = []
             for group in ("agree", "pd", "casanovo"):
                 s = next((x for x in summary if (x["model"], x["metric"], x["group"]) == (model, metric, group)), None)
-                cells.append(f"{fmt(s['median'])} [{fmt(s['q1'])}–{fmt(s['q3'])}] (n {s['n']:,})" if s and s["n"] else "–")
+                cells.append(f"{fmt_metric(s['median'], metric)} [{fmt_metric(s['q1'], metric)}–{fmt_metric(s['q3'], metric)}] (n {s['n']:,})"
+                             if s and s["n"] else "–")
             lines.append(f"| {MODELS[model]['title']} | {METRICS[metric]}{' (model-free)' if metric in PREDICTOR_FREE else ''} | " + " | ".join(cells) + " |")
     lines += ["", "## Where they differ: which peptide the spectrum supports", "",
               "Share of scans where the metric is higher for PD's peptide / for Casanovo's peptide (ties are rare).", "",
@@ -724,13 +794,25 @@ def results_markdown(joined, unplaced, over, summary, wins, fits, confidence, sh
                 continue
             cells = []
             for group in ("sequence", "modifications", "all"):
-                w = next((x for x in wins if (x["model"], x["metric"], x["disagreement"]) == (model, metric, group)), None)
-                cells.append(f"{pct(w['pd_better_fraction'])} / {pct(w['casanovo_better_fraction'])} (n {w['pairs']:,})" if w and w["pairs"] else "–")
+                w = _win(wins, model, metric, group, "any")
+                cells.append(_better(w))
             title = "any (model-free)" if metric in PREDICTOR_FREE else MODELS[model]["title"]
             lines.append(f"| {title} | {METRICS[metric]} | " + " | ".join(cells) + " |")
     pd_fit, cn_fit = fits.get("pd", {}), fits.get("casanovo", {})
     lines += ["", f"Precursor mass (within {PRECURSOR_PPM:g} ppm after isotope correction), where they differ: PD's peptide fits on "
-              f"{pd_fit.get('fits', 0):,} of {sum(pd_fit.values()):,} scans, Casanovo's on {cn_fit.get('fits', 0):,} of {sum(cn_fit.values()):,}.", ""]
+              f"{pd_fit.get('fits', 0):,} of {sum(pd_fit.values()):,} scans, Casanovo's on {cn_fit.get('fits', 0):,} of {sum(cn_fit.values()):,}.", "",
+              "### Split by whether Casanovo's peptide fits the precursor mass", "",
+              "All disagreements; share where the metric is higher for PD's peptide / for Casanovo's. A peptide that does not fit the "
+              "precursor is a different molecule from the one isolated, whatever its fragments match.", "",
+              "| Model | Metric | Casanovo's peptide fits | Casanovo's peptide does not fit |", "|---|---|---|---|"]
+    for model in models:
+        for metric in METRICS:
+            if metric in PREDICTOR_FREE and model != models[0]:
+                continue
+            title = "any (model-free)" if metric in PREDICTOR_FREE else MODELS[model]["title"]
+            lines.append(f"| {title} | {METRICS[metric]} | {_better(_win(wins, model, metric, 'all', 'fits'))} | "
+                         f"{_better(_win(wins, model, metric, 'all', 'does not fit'))} |")
+    lines += [""]
     lines += ["## Relation to the engines' own scores", "",
               "Agreement, and among the disagreements the share where the spectrum supports Casanovo's peptide better.", "",
               "| Engine score | Bin | Shared scans | Agreement | Disagreements | " + " | ".join(f"Casanovo better, SA {MODELS[m]['title']}" for m in models)
@@ -739,6 +821,24 @@ def results_markdown(joined, unplaced, over, summary, wins, fits, confidence, sh
         cells = [pct(c.get(f"casanovo_better_spectral_angle_{m}")) for m in models] + [pct(c.get("casanovo_better_hyperscore"))]
         lines.append(f"| {c['engine']} {c['score']} | {c['bin']} | {c['scans']:,} | {pct(c['agreement'])} | {c['disagree']:,} | " + " | ".join(cells) + " |")
     lines += ["", "PD's PSMs are all at \"High\" confidence (Percolator q ≤ 0.01), so PEP is the finer measure.", ""]
+    lines += ["## High-confidence disagreements: candidates, not conclusions", "",
+              f"The {len(candidates):,} disagreements where Casanovo's sequence probability is at least {CANDIDATE_PROBABILITY:g}. They are "
+              "candidates for a closer look, not conclusions: a higher spectral angle or hyperscore for Casanovo's peptide does not make it "
+              "the correct one, PD's peptide passed Percolator at q ≤ 0.01, and neither engine's peptide was checked against another "
+              "search (other modifications, other proteins, chimeric spectra). The rows are in `candidates.csv`.", ""]
+    if candidates:
+        sa_cols = [m for m in models]
+        lines += ["| Scan | PD | Casanovo | Casanovo p | PD PEP | Casanovo fits precursor | "
+                  + " | ".join(f"SA {MODELS[m]['title']} PD / Casanovo" for m in sa_cols) + " | Hyperscore PD / Casanovo |",
+                  "|---|---|---|---|---|---|" + "---|" * (len(sa_cols) + 1)]
+        for c in candidates:
+            fit = {True: "yes", False: "no", None: "–"}[c["casanovo_fits_precursor"]]
+            cells = [f"{fmt(c.get(f'pd_spectral_angle_{m}'))} / {fmt(c.get(f'casanovo_spectral_angle_{m}'))}" for m in sa_cols]
+            cells.append(f"{fmt_metric(c.get('pd_hyperscore'), 'hyperscore')} / {fmt_metric(c.get('casanovo_hyperscore'), 'hyperscore')}")
+            lines.append(f"| {c['scan_number']} | `{c['pd_peptidoform']}` | `{c['casanovo_peptidoform']}` | {float(c['casanovo_probability']):.3f} | "
+                         f"{fmt(c['pd_pep'], '.1e')} | {fit} | " + " | ".join(cells) + " |")
+        n_fit = sum(1 for c in candidates if c["casanovo_fits_precursor"])
+        lines += ["", f"Casanovo's peptide fits the precursor on {n_fit:,} of these {len(candidates):,} scans.", ""]
     lines += ["## Coverage", "", "| Model | Candidates scored | Not scored | Why |", "|---|---|---|---|"]
     for c in coverage:
         lines.append(f"| {MODELS[c['model']]['title']} | {c['scored']:,} | {c['not_scored']:,} | {c['reasons'] or '–'} |")
@@ -747,21 +847,37 @@ def results_markdown(joined, unplaced, over, summary, wins, fits, confidence, sh
         if "agree" in shown:
             a = shown["agree"]
             lines.append(f"- Agreement: scan {a['scan_number']}, `{a['peptidoform']}`/{a['charge']}+: "
-                         + ", ".join(f"{METRICS[m]} {fmt(a.get(m))}" for m in METRICS) + ".")
+                         + ", ".join(f"{METRICS[m]} {fmt_metric(a.get(m), m)}" for m in METRICS) + ".")
         if "disagree" in shown:
             d = shown["disagree"]
             for role, engine in (("pd", "PD"), ("casanovo", "Casanovo")):
                 if role in d:
                     lines.append(f"- Disagreement, scan {d['scan_number']}, {engine} `{d[role]['peptidoform']}`/{d['charge']}+: "
-                                 + ", ".join(f"{METRICS[m]} {fmt(d[role].get(m))}" for m in METRICS) + ".")
+                                 + ", ".join(f"{METRICS[m]} {fmt_metric(d[role].get(m), m)}" for m in METRICS) + ".")
         lines += ["", f"Mirror plots with {MODELS[shown['model']]['title']}; the examples are chosen by a rule (README)."]
     lines += ["", "## Files", "",
               f"- `{FIGURE}.pdf` / `.png`: (A) overlap, (B) spectral-angle distributions, (C) mirror plots",
               "- `joined.csv` (one row per PD PSM with the linked Casanovo prediction and the agreement category), `unplaced.csv` "
               "(predictions without a scan), `overlap.csv`",
               "- `scores.csv` (every candidate, model and metric), `metric_summary.csv`, `disagreements.csv`, `by_confidence.csv`, `coverage.csv`",
+              f"- `candidates.csv` (the disagreements at Casanovo probability ≥ {CANDIDATE_PROBABILITY:g}, one row each)",
               "- `spectra.jsonl.gz` (rerun with `--spectra`), `provenance.json`", ""]
     return "\n".join(lines)
+
+
+_UNREACHABLE = re.compile(r"^(URLError|HTTPError|TimeoutError|timeout|ConnectionError|ConnectionResetError|RemoteDisconnected|"
+                          r"IncompleteRead|OSError|socket\.\w+)\b")
+_MODIFICATION_REASON = re.compile(r"^modification Prosit 2020 does not take \((.*)\)$")
+
+
+def reason_group(error: str) -> tuple[str, list[str]]:
+    """The group a "not scored" reason belongs to, and its details (the modifications, for that group)."""
+    found = _MODIFICATION_REASON.match(error)
+    if found:
+        return "modification Prosit 2020 does not take", found.group(1).split(", ")
+    if _UNREACHABLE.match(error):
+        return f"Koina not reachable after {KOINA_TRIES} tries", []
+    return re.sub(r"\bgot \d+(\.\d+)?", "got N", error), []  # "got 31" and "got 32" are one reason
 
 
 def coverage(scores: list[dict[str, Any]], models: list[str]) -> list[dict[str, Any]]:
@@ -769,9 +885,17 @@ def coverage(scores: list[dict[str, Any]], models: list[str]) -> list[dict[str, 
     for model in models:
         rows = [r for r in scores if r["model"] == model]
         failed = [r for r in rows if r.get("error")]
-        reasons = Counter(r["error"] for r in failed)
-        out.append({"model": model, "scored": len(rows) - len(failed), "not_scored": len(failed),
-                    "reasons": "; ".join(f"{v} {k}" for k, v in reasons.most_common())})
+        groups: Counter = Counter()
+        details: dict[str, Counter] = defaultdict(Counter)
+        for r in failed:
+            group, detail = reason_group(r["error"])
+            groups[group] += 1
+            details[group].update(detail)
+        parts = []
+        for group, n in groups.most_common():
+            detail = ", ".join(f"{k} {v:,}" for k, v in details[group].most_common())
+            parts.append(f"{n:,} {group}" + (f" ({detail})" if detail else ""))
+        out.append({"model": model, "scored": len(rows) - len(failed), "not_scored": len(failed), "reasons": "; ".join(parts)})
     return out
 
 
@@ -859,6 +983,7 @@ def main(argv: list[str] | None = None) -> int:
     wins = winners(scores, joined, args.models)
     fits = precursor_fit(scores, joined)
     confidence = by_confidence(joined, scores, args.models)
+    candidates = candidates_table(joined, scores, args.models)
     cover = coverage(scores, args.models)
     agree_scan, differ_scan = pick_examples(joined, scores, args.mirror_model)
     if args.examples:
@@ -878,9 +1003,10 @@ def main(argv: list[str] | None = None) -> int:
     write_csv(wins, args.out / "disagreements.csv")
     write_csv(confidence, args.out / "by_confidence.csv")
     write_csv(cover, args.out / "coverage.csv")
+    write_csv(candidates or [{"scan_number": None}], args.out / "candidates.csv")
     (args.out / "provenance.json").write_text(json.dumps(provenance, indent=2, default=str), encoding="utf-8")
     (args.out / "results.md").write_text(results_markdown(joined, unplaced, over, summary, wins, fits, confidence, shown, args.models,
-                                                          provenance, cover), encoding="utf-8")
+                                                          provenance, cover, candidates), encoding="utf-8")
     log(f"done: {args.out}")
     return 0
 
