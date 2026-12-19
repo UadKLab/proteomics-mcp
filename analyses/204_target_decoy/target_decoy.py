@@ -433,13 +433,25 @@ def reading_notes(aucs: list[dict[str, Any]]) -> list[str]:
         classic = (f"The classic scores, which need no predicted spectrum, separate about as well as the predicted-spectrum metrics here "
                    f"({ranges}; best predicted-spectrum metric {span(best_range)}), except {'; '.join(exceptions)}.")
     else:
-        classic = ("The classic scores (XCorr, hyperscore), which need no predicted spectrum, separate as well as or better than the "
-                   "predicted-spectrum metrics here: in every dataset each is at or above the best predicted-spectrum metric, or its "
-                   f"95% interval overlaps that metric's ({ranges}; best predicted-spectrum metric {span(best_range)}).")
+        classic = ("The classic scores (XCorr, hyperscore), which need no predicted spectrum, are comparable to the predicted-spectrum "
+                   "metrics here (overlapping 95% CIs): in every dataset each one's 95% interval overlaps that of the best "
+                   f"predicted-spectrum metric or lies above it ({ranges}; best predicted-spectrum metric {span(best_range)}).")
     upper = ("These AUCs are an upper bound compared with a real target/decoy search: each incorrect sequence is the correct peptide "
              "shuffled or reversed and scored against its own spectrum, not the best-scoring decoy a database search would find "
              "among many, and the deposited tables contain no engine decoys to use instead.")
     return [classic, upper]
+
+
+def collision_energy_note(rates: list[dict[str, Any]], cover: list[dict[str, Any]], dataset: str = "arabidopsis_fragpipe",
+                          model: str = "prosit", threshold: float = 0.8) -> str | None:
+    """The share of correct PSMs a model keeps at one spectral-angle threshold, with the collision energy it was given."""
+    rate = next((r for r in rates if (r["dataset"], r["model"], r["decoy"], r["threshold"]) == (dataset, model, "shuffled", threshold)), None)
+    energy = next((c["collision_energy"] for c in cover if (c["dataset"], c["model"]) == (dataset, model)), None)
+    if rate is None or not energy:
+        return None
+    return (f"{DATASETS[dataset]['title']} under {MODELS[model]['title']} keeps {rate['tpr']:.0%} of the correct PSMs at SA ≥ {threshold:g}, "
+            f"with the acquisition's own collision energy (NCE {energy}, read from each spectrum's scan filter; the RAW-derived mzML "
+            "gives the same value), so the low share is not caused by a default collision energy.")
 
 
 def results_markdown(rows: list[dict[str, Any]], aucs: list[dict[str, Any]], rates: list[dict[str, Any]], cover: list[dict[str, Any]],
@@ -477,6 +489,9 @@ def results_markdown(rows: list[dict[str, Any]], aucs: list[dict[str, Any]], rat
                 r = next((x for x in rates if (x["dataset"], x["model"], x["decoy"], x["threshold"]) == (dataset, model, "shuffled", t)), None)
                 cells.append(f"{r['tpr']:.0%} / {r['fpr']:.0%}" if r else "–")
             lines.append(f"| {DATASETS[dataset]['title']} | {MODELS[model]['title']} | " + " | ".join(cells) + " |")
+    note = collision_energy_note(rates, cover)
+    if note:
+        lines += ["", note]
     fig2 = [r for r in rows if r["psm"] == FIGURE2]
     if fig2:
         lines += ["", "## The Figure 2 PSM (HeLa scan 11648, EFHLNESGDPSSK/2)", "", "| Model | Sequence | " + " | ".join(METRICS.values()) + " |",
