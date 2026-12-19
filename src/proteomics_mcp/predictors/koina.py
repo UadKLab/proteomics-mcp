@@ -9,6 +9,7 @@ from typing import Any
 from urllib import parse, request
 
 from proteomics_mcp.adapters.modifications import normalize_peptidoform_to_unimod_style
+from proteomics_mcp.core.annotation import parse_peptidoform
 from proteomics_mcp.core.ion_annotation import parse_ion_annotation
 from proteomics_mcp.models.schemas import PredictedFragment, PredictedSpectrum
 
@@ -59,7 +60,8 @@ def _cache_path(cache_dir: str | None, key: str) -> Path:
 
 
 def _count_residues(peptidoform: str) -> int:
-    return sum(1 for char in peptidoform if char.isalpha() and char.isupper())
+    # Residues of the parsed peptidoform: the letters inside "[UNIMOD:4]" or a terminal "[UNIMOD:1]-" are not residues.
+    return len(parse_peptidoform(peptidoform).residues)
 
 
 def _validate_prosit_constraints(peptidoform: str, precursor_charge: int, model: str) -> None:
