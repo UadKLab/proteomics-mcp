@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -476,6 +477,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--status-path")
     sub.add_parser("serve")
     return parser
+
+
+def run(argv: list[str] | None = None) -> None:
+    """The `proteomics-mcp` command: main(), with errors the user can correct printed as a message, not a traceback,
+    and a non-zero exit code (#197). Unexpected errors still show their traceback."""
+    from proteomics_mcp.server import actionable_cli_error
+
+    try:
+        main(argv)
+    except Exception as exc:
+        message = actionable_cli_error(exc)
+        if message is None:
+            raise
+        print(f"proteomics-mcp: error: {message}", file=sys.stderr)
+        raise SystemExit(1) from None
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -1101,3 +1117,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     elif args.command == "serve":
         run_server()
+
+
+if __name__ == "__main__":
+    run()
