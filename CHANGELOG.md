@@ -19,6 +19,7 @@ All notable changes to proteomics-mcp are listed here. The format follows [Keep 
   - **This changes annotation output**, including Figure 3 when drawn with the defaults: on the Figure 2 spectrum (HeLa scan 11648), 27 peaks are labelled (a 4, b 10, y 11, immonium 1, precursor 1) instead of 25 (b 12, y 13). `scripts/regenerate_figures.py` now passes the 0.2.0 settings, so the published Figure 3 is reproduced unchanged.
   - **The 0.2.0 output:** pass `tolerance=0.05`, `tolerance_unit=Da` and `ion_types=by`.
   - **Scores do not change:** `score_spectrum` and `score_candidates` keep their own `tolerance` (0.05 Da) and annotation settings.
+- **`summarize-score-metrics` on the CLI** ([#235](https://github.com/UadKLab/proteomics-mcp/issues/235)): `summarize_score_metrics` was the one MCP tool without a CLI command. `proteomics-mcp summarize-score-metrics --score-json result.json` prints the same grouped summary. A test now keeps every MCP tool on the CLI and in the extension manifest, and the tool count in `docs/clients.md` right (it said 51; there are 54 with `list_pride_files`).
 
 ### Fixed
 

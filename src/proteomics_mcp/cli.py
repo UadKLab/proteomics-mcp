@@ -60,6 +60,7 @@ from proteomics_mcp.tools.workflows import (
     retrieve_usi_spectrum_tool,
     score_candidates_tool,
     score_spectrum_tool,
+    summarize_score_metrics_tool,
     summarize_numeric_field_tool,
     summarize_dataset_tool,
 )
@@ -388,6 +389,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--config")
     p.add_argument("--collision-energy", type=float, help="collision energy for Koina predictions (default: the spectrum's Thermo NCE, else the config's koina_collision_energy)")
+    p = sub.add_parser("summarize-score-metrics", help="group a score-spectrum result into score, evidence, error and candidate fields")
+    p.add_argument("--score-json", required=True, help="a score-spectrum result (JSON file)")
     p = sub.add_parser("score-candidates")
     p.add_argument("--candidates-path", required=True)
     p.add_argument("--spectra-path")
@@ -958,6 +961,8 @@ def main(argv: list[str] | None = None) -> None:
                 indent=2,
             )
         )
+    elif args.command == "summarize-score-metrics":
+        print(json.dumps(summarize_score_metrics_tool(_read_json(args.score_json)), indent=2))
     elif args.command == "score-candidates":
         print(
             json.dumps(
