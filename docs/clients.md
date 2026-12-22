@@ -83,4 +83,4 @@ Set these as environment variables in the client's server entry (`"env": {...}` 
 
 ## Check the connection
 
-Ask the agent to list the proteomics-mcp tools; it should find 53. If the server does not start, the client's MCP log shows the error; see also the [troubleshooting prompts](prompt_examples/08_troubleshooting.md).
+Ask the agent to list the proteomics-mcp tools; it should find 54. If the server does not start, the client's MCP log shows the error; see also the [troubleshooting prompts](prompt_examples/08_troubleshooting.md).

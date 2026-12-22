@@ -14,7 +14,7 @@ This keeps table exploration responsive and makes expensive scoring explicit. Ba
 The project uses Python 3.11+ and `uv`.
 
 ```bash
-uv sync
+uv sync --extra dev   # pytest is in the dev extra; a plain `uv sync` does not install it
 uv run pytest -q
 ```
 
@@ -212,6 +212,8 @@ Batch scoring adds the settings as columns of the scored table and to the scorin
 
 Observed-spectrum annotation is implemented internally. It supports standard terminal-ion families, exotic families, immonium ions, reporter ions, precursor-related peaks, isotope variants, and optional neutral losses. Use `ion_types=by` for b/y ions, `all` for the broad set, or `exotic` for exotic terminal-ion families.
 
+**Annotation defaults.** `annotate_observed_spectrum`, `render_annotated_observed_spectrum` and `render_static_spectrum` annotate at **20 ppm** with the ion families HCD and CID produce, **`a,b,y,immonium,precursor`**. Both stay settings (`tolerance` / `tolerance_unit`, `ion_types`). The defaults come from the random-match analysis in `analyses/207_random_matches/` (#207): on 257 spectra from five datasets, 0.05 Da with every ion family let shuffled sequences match 59–74% as many peaks as the correct sequence; 20 ppm with these families brings that to 18–33%, keeps every dataset's matches above chance, and covers the widest fragment-error spread seen (about ±18 ppm). Up to 0.2.0 the defaults were `ion_types=by` at `0.05 Da`; pass `tolerance=0.05, tolerance_unit=Da, ion_types=by` to reproduce that output. Scoring is not affected: `score_spectrum` and `score_candidates` keep their own `tolerance` (default `0.05 Da`) and annotation settings.
+
 ## Rendering
 
 - `render_spectrum_comparison`: observed-vs-predicted mirror plot with scoring evidence.
@@ -227,7 +229,7 @@ Outputs are Plotly HTML with hover data, zoom, image export, light/dark support,
 
 Their summaries always cover the whole table: `limit` sets only the number of preview rows (default 10). To read just the first rows of a very large table, pass `max_rows` (CLI `--max-rows`). Every tool that reads a candidate table with a row cap (`limit` on the summary, binning, dashboard and table tools, or `max_rows`) reports it in the result as `row_limit` (`argument`, `row_limit`, `rows_analyzed`), with a warning that the results may not describe the whole table.
 
-Structured tools support field discovery, numeric/categorical summaries, binning, missingness, overlap, modification summaries, quant quality, file coverage, and dashboard bundles. `load_sdrf` and `retrieve_pride_sdrf` add optional run/sample context. In multiplexed designs (TMT, iTRAQ, SILAC), the SDRF has one row per channel of the same data file, and a PSM of that file belongs to all of them. The file's metadata therefore keeps every channel (`channels`, `channel_count`), and fields that differ between channels hold their distinct values joined with `; ` (for example label `TMT126; TMT127N`); sample summaries group such a run under its joined assay names. PRIDE retrieval recognizes `.sdrf`, SDRF-labelled TSV/TXT, and gzip-compressed variants; API failures report the project accession, request URL, and HTTP response detail.
+Structured tools support field discovery, numeric/categorical summaries, binning, missingness, overlap, modification summaries, quant quality, file coverage, and dashboard bundles. `load_sdrf` and `retrieve_pride_sdrf` add optional run/sample context. `list_pride_files` (CLI `list-pride-files`) lists a PRIDE project's files with their category (RAW, PEAK, SEARCH, RESULT, FASTA, OTHER), size and download URL, filtered by category or name pattern; it shows 200 files by default (`limit`, 0 for all) and always counts them all, and it downloads nothing. In multiplexed designs (TMT, iTRAQ, SILAC), the SDRF has one row per channel of the same data file, and a PSM of that file belongs to all of them. The file's metadata therefore keeps every channel (`channels`, `channel_count`), and fields that differ between channels hold their distinct values joined with `; ` (for example label `TMT126; TMT127N`); sample summaries group such a run under its joined assay names. PRIDE retrieval recognizes `.sdrf`, SDRF-labelled TSV/TXT, and gzip-compressed variants; API failures report the project accession, request URL, and HTTP response detail.
 
 ## Batch Workflows
 
@@ -249,6 +251,7 @@ Every MCP tool has a CLI command of the same name with hyphens (`summarize_score
 ## Validation
 
 ```bash
+uv sync --extra dev
 uv run pytest -q
 uv run proteomics-mcp --help
 ```

@@ -343,12 +343,18 @@ def acquisition_metadata_summary(
     predicted: PredictedSpectrum | dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rt = retention_time_seconds(spectrum)
+    energy = collision_energy(spectrum)
+    if energy is None:
+        # USI spectra often state it only in the Thermo scan filter ("@hcd28.00"), which is an NCE (#198)
+        nce, source = normalized_collision_energy(spectrum)
+        if nce is not None and source.startswith("scan filter"):
+            energy = f"{nce:g} (NCE, {source})"
     return {
         "fragmentation_method": fragmentation_method(spectrum, predicted),
         "isolation_target_mz": precursor_target_mz(spectrum),
         "retention_time_seconds": rt,
         "retention_time_minutes": rt / 60.0 if rt is not None else None,
-        "collision_energy": collision_energy(spectrum),
+        "collision_energy": energy,
         "faims_compensation_voltage": faims_compensation_voltage(spectrum),
         "injection_time": injection_time(spectrum),
         "scan_header": scan_header(spectrum),

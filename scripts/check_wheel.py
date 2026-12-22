@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 PACKAGE = "proteomics_mcp"
-CONSOLE_SCRIPT = "proteomics-mcp = proteomics_mcp.cli:main"
+CONSOLE_SCRIPT = "proteomics-mcp = proteomics_mcp.cli:run"
 
 
 def _source_files() -> list[Path]:

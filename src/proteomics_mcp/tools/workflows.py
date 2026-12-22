@@ -25,7 +25,12 @@ from proteomics_mcp.adapters.instanovo import load_instanovo_predictions
 from proteomics_mcp.adapters.maxquant import load_maxquant_psms
 from proteomics_mcp.adapters.proteome_discoverer import load_proteome_discoverer_psms
 from proteomics_mcp.config import load_config
-from proteomics_mcp.core.annotation import annotate_observed_ions
+from proteomics_mcp.core.annotation import (
+    ANNOTATION_DEFAULT_ION_TYPES,
+    ANNOTATION_DEFAULT_TOLERANCE,
+    ANNOTATION_DEFAULT_TOLERANCE_UNIT,
+    annotate_observed_ions,
+)
 from proteomics_mcp.core.dataset import (
     build_dashboard_summary,
     bin_2d_numeric_distribution,
@@ -60,6 +65,7 @@ from proteomics_mcp.core.dataset import (
 )
 from proteomics_mcp.core.instanovo_export import export_table_to_instanovo
 from proteomics_mcp.core.peptide_input import check_charge, check_peptidoform, split_charge
+from proteomics_mcp.core.pride_files import list_pride_files
 from proteomics_mcp.core.sdrf import load_sdrf_summary, retrieve_pride_sdrf
 from proteomics_mcp.core.scoring import score_candidate_spectrum
 from proteomics_mcp.core.runs import SPECTRA_RUN_COLUMNS, candidate_run, run_name, spectra_run_names
@@ -2110,6 +2116,17 @@ def retrieve_pride_sdrf_tool(project_accession: str, timeout_seconds: float = 20
     return retrieve_pride_sdrf(project_accession, timeout_seconds=timeout_seconds)
 
 
+def list_pride_files_tool(
+    project_accession: str,
+    category: str | None = None,
+    name_pattern: str | None = None,
+    limit: int | None = 200,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    """List the files of a PRIDE project (name, category, size, download URL) without downloading them (#201)."""
+    return list_pride_files(project_accession, category=category, name_pattern=name_pattern, limit=limit, timeout_seconds=timeout_seconds)
+
+
 def mzml_to_feather_tool(mzml_path: str, output_path: str, ms_level: int = 2) -> dict[str, Any]:
     return mzml_to_feather(mzml_path, output_path, ms_level=ms_level)
 
@@ -2175,9 +2192,9 @@ def annotate_observed_spectrum_tool(
     observed: dict[str, Any],
     *,
     peptidoform: str,
-    ion_types: str = "by",
-    tolerance: float = 0.05,
-    tolerance_unit: str = "Da",
+    ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+    tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+    tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
     max_isotope: int = 2,
     max_ion_charge: int | None = None,
     neutral_losses: bool = False,
@@ -2657,9 +2674,9 @@ def render_annotated_observed_spectrum_tool(
     output_path: str | None = None,
     *,
     peptidoform: str | None = None,
-    ion_types: str = "by",
-    tolerance: float = 0.05,
-    tolerance_unit: str = "Da",
+    ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+    tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+    tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
     max_isotope: int = 2,
     max_ion_charge: int | None = None,
     neutral_losses: bool = False,
@@ -2684,9 +2701,9 @@ def render_static_spectrum_tool(
     *,
     view: str = "mirror",
     peptidoform: str | None = None,
-    ion_types: str = "by",
-    tolerance: float = 0.05,
-    tolerance_unit: str = "Da",
+    ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+    tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+    tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
     max_isotope: int = 2,
     max_ion_charge: int | None = None,
     neutral_losses: bool = False,

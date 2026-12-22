@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
+from proteomics_mcp.core.annotation import ANNOTATION_DEFAULT_ION_TYPES, ANNOTATION_DEFAULT_TOLERANCE, ANNOTATION_DEFAULT_TOLERANCE_UNIT
 from proteomics_mcp.server import run as run_server
 from proteomics_mcp.tools.workflows import (
     annotate_observed_spectrum_tool,
@@ -54,6 +56,7 @@ from proteomics_mcp.tools.workflows import (
     render_spectra_batch_tool,
     render_spectrum_comparison_tool,
     retrieve_pride_sdrf_tool,
+    list_pride_files_tool,
     retrieve_usi_spectrum_tool,
     score_candidates_tool,
     score_spectrum_tool,
@@ -323,6 +326,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("retrieve-pride-sdrf")
     p.add_argument("--project-accession", required=True)
     p.add_argument("--timeout-seconds", type=float, default=20.0)
+    p = sub.add_parser("list-pride-files", help="list the files of a PRIDE project (name, category, size, download URL)")
+    p.add_argument("--project-accession", required=True)
+    p.add_argument("--category", help="PRIDE file category, e.g. RAW, PEAK, SEARCH, RESULT, FASTA, OTHER")
+    p.add_argument("--name-pattern", help='shell-style pattern on the file name, e.g. "*.raw"')
+    p.add_argument("--limit", type=int, default=200, help="most files returned (default 200; 0 for all)")
+    p.add_argument("--timeout-seconds", type=float, default=20.0)
     p = sub.add_parser("mzml-to-feather")
     p.add_argument("--mzml-path", required=True)
     p.add_argument("--output-path", required=True)
@@ -353,9 +362,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("annotate-observed-spectrum")
     p.add_argument("--spectrum-json", required=True)
     p.add_argument("--peptidoform", required=True)
-    p.add_argument("--ion-types", default="by")
-    p.add_argument("--tolerance", type=float, default=0.05)
-    p.add_argument("--tolerance-unit", default="Da")
+    p.add_argument("--ion-types", default=ANNOTATION_DEFAULT_ION_TYPES, help="ion families (default a,b,y,immonium,precursor; 0.2.0: by)")
+    p.add_argument("--tolerance", type=float, default=ANNOTATION_DEFAULT_TOLERANCE, help="annotation tolerance (default 20; 0.2.0: 0.05)")
+    p.add_argument("--tolerance-unit", default=ANNOTATION_DEFAULT_TOLERANCE_UNIT, help="ppm or Da (default ppm; 0.2.0: Da)")
     p.add_argument("--max-isotope", type=int, default=2)
     p.add_argument("--max-ion-charge", type=int)
     p.add_argument("--neutral-losses", action="store_true")
@@ -441,9 +450,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--input-json", required=True)
     p.add_argument("--output-path")
     p.add_argument("--peptidoform")
-    p.add_argument("--ion-types", default="by")
-    p.add_argument("--tolerance", type=float, default=0.05)
-    p.add_argument("--tolerance-unit", default="Da")
+    p.add_argument("--ion-types", default=ANNOTATION_DEFAULT_ION_TYPES, help="ion families (default a,b,y,immonium,precursor; 0.2.0: by)")
+    p.add_argument("--tolerance", type=float, default=ANNOTATION_DEFAULT_TOLERANCE, help="annotation tolerance (default 20; 0.2.0: 0.05)")
+    p.add_argument("--tolerance-unit", default=ANNOTATION_DEFAULT_TOLERANCE_UNIT, help="ppm or Da (default ppm; 0.2.0: Da)")
     p.add_argument("--max-isotope", type=int, default=2)
     p.add_argument("--max-ion-charge", type=int)
     p.add_argument("--neutral-losses", action="store_true")
@@ -452,9 +461,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output-path", required=True)
     p.add_argument("--view", choices=["mirror", "annotated", "plain"], default="mirror")
     p.add_argument("--peptidoform")
-    p.add_argument("--ion-types", default="by")
-    p.add_argument("--tolerance", type=float, default=0.05)
-    p.add_argument("--tolerance-unit", default="Da")
+    p.add_argument("--ion-types", default=ANNOTATION_DEFAULT_ION_TYPES, help="ion families (default a,b,y,immonium,precursor; 0.2.0: by)")
+    p.add_argument("--tolerance", type=float, default=ANNOTATION_DEFAULT_TOLERANCE, help="annotation tolerance (default 20; 0.2.0: 0.05)")
+    p.add_argument("--tolerance-unit", default=ANNOTATION_DEFAULT_TOLERANCE_UNIT, help="ppm or Da (default ppm; 0.2.0: Da)")
     p.add_argument("--max-isotope", type=int, default=2)
     p.add_argument("--max-ion-charge", type=int)
     p.add_argument("--neutral-losses", action="store_true")
@@ -472,6 +481,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--status-path")
     sub.add_parser("serve")
     return parser
+
+
+def run(argv: list[str] | None = None) -> None:
+    """The `proteomics-mcp` command: main(), with errors the user can correct printed as a message, not a traceback,
+    and a non-zero exit code (#197). Unexpected errors still show their traceback."""
+    from proteomics_mcp.server import actionable_cli_error
+
+    try:
+        main(argv)
+    except Exception as exc:
+        message = actionable_cli_error(exc)
+        if message is None:
+            raise
+        print(f"proteomics-mcp: error: {message}", file=sys.stderr)
+        raise SystemExit(1) from None
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -867,6 +891,9 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(load_sdrf_tool(args.path), indent=2))
     elif args.command == "retrieve-pride-sdrf":
         print(json.dumps(retrieve_pride_sdrf_tool(args.project_accession, args.timeout_seconds), indent=2))
+    elif args.command == "list-pride-files":
+        print(json.dumps(list_pride_files_tool(args.project_accession, args.category, args.name_pattern, args.limit,
+                                               args.timeout_seconds), indent=2))
     elif args.command == "mzml-to-feather":
         print(json.dumps(mzml_to_feather_tool(args.mzml_path, args.output_path, args.ms_level), indent=2))
     elif args.command == "thermo-raw-to-mzml":
@@ -1096,3 +1123,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     elif args.command == "serve":
         run_server()
+
+
+if __name__ == "__main__":
+    run()

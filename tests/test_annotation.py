@@ -17,7 +17,7 @@ def test_internal_annotation_counts_terminal_ions():
         precursor_charge=2,
     )
 
-    result = annotate_observed_ions(observed, peptidoform="PEPTIDE", tolerance=0.05, ion_types="by")
+    result = annotate_observed_ions(observed, peptidoform="PEPTIDE", tolerance=0.05, tolerance_unit="Da", ion_types="by")
 
     assert result["engine"] == "proteomics_mcp_terminal_ion_annotator"
     assert result["annotated_peak_count"] == 2

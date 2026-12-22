@@ -1,11 +1,14 @@
 {
-  "description": "Observed MS2 spectrum for the MCP smoke test (scripts/smoke_mcp.py). Taken from examples/22_hela_instanovo_top5 (rank 2, scan 11648, EFHLNESGDPSSK/2+); local paths and acquisition metadata removed.",
+  "description": "Observed MS2 spectrum for the MCP smoke test (scripts/smoke_mcp.py). Taken from examples/22_hela_instanovo_top5 (rank 2, scan 11648, EFHLNESGDPSSK/2+); local paths and acquisition metadata removed. The expected values are for the annotation defaults (20 ppm; a, b, y, immonium and precursor ions; #202).",
   "peptidoform": "EFHLNESGDPSSK",
   "expected": {
-    "annotated_peak_count": 42,
+    "annotated_peak_count": 45,
     "ion_type_counts": {
-      "b": 21,
-      "y": 21
+      "immonium": 1,
+      "y": 19,
+      "a": 4,
+      "b": 18,
+      "precursor": 3
     }
   },
   "observed": {
