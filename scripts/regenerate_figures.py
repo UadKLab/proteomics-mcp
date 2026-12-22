@@ -3,8 +3,10 @@
 Inputs are the manuscript's Zenodo supplement (record 23295902, md5-checked) and, for Figure 4, PRIDE spectra by USI.
 Every PSM is resolved from the supplement's identification tables with the installed package's adapters; observed
 spectra come from the supplement's reference payloads, so the figures show the same spectra as the published ones.
-Scoring uses the package defaults (metric profile v2) with the published tolerance and annotation settings, and the
-panels use the published render settings. Nothing is written inside the repository.
+Scoring uses the package defaults (metric profile v2) with the published scoring tolerance (0.05 Da). The Figure 3
+panels are annotated with the package's annotation defaults (20 ppm; a, b, y, immonium and precursor ions, #202): the
+figures show what the software does by default, so they differ from the published (0.1.10) Figure 3. The other panels
+use the published render settings. Nothing is written inside the repository.
 
 Run from a checkout (the release candidate or the tag):
 
@@ -88,8 +90,9 @@ FIGURE_MS2PIP = "4.1.2"  # the release behind the published figures (#23); pinne
 FIGURE_ENVIRONMENT = [f"ms2pip=={FIGURE_MS2PIP}", "playwright==1.55.0", "pypdf==6.21.1", "pypdfium2==5.14.0"]
 MIRROR_LABELS = 14  # the published mirror plots label the 14 most intense matched peaks
 ANNOTATED_LABELS = 18  # the published Figure 3 panels label the 18 most intense annotated peaks
-FIG3A_ION_TYPES = "a,b,c,x,y,z,z-dot,immonium,precursor"  # the ion families in the published Figure 3A legend
-FIG3B_ION_TYPES = "all"
+# Figure 3 is annotated with the package defaults (#202); the published figure used 0.05 Da with
+# "a,b,c,x,y,z,z-dot,immonium,precursor" (3A) and "all" (3B). The figures keep max isotope 2 and neutral losses.
+FIG3_ANNOTATION = {"max_isotope": 2, "neutral_losses": True}
 METRIC_STRIP_VIEWPORT = 1400  # five metric tiles per row, as in Figure 2B
 # Panels that are screenshots of the package's interactive plots; the rest are vector PDFs from the package's renderers.
 RASTER_PANELS = {"Suppl_figure2B", "Suppl_figure2C", *(f"Figure4{letter}" for letter in "ABCDE"), "Suppl_figure3", "Suppl_figure4"}
@@ -155,16 +158,16 @@ EXPECTED = {
              "fragment_mass_error_abs_mean_ppm": "2.796",  # MS2PIP 4.1.2, the figures' release
              "fragment_mass_error_abs_mean_ppm_by_ms2pip": {"4.2.0": "2.867"},  # the --compare-ms2pip side-by-side
              "mirror_labels_removed": ["b11+", "b1+", "b2+", "b8+"]},
-    "fig3a": {"labelled_peaks": 237},
+    "fig3a": {"labelled_peaks": 174},  # annotation defaults (#202); the published 0.1.10 figure had 237
     # precursor error from the spectrum's precursor m/z (603.274597), as for every engine since #179 (PR #180); MaxQuant's own,
     # recalibrated error is engine_precursor_mass_error_ppm (-0.029)
-    "fig3b": {"peptidoform": "AQNSC[UNIMOD:4]PIC[UNIMOD:4]QK", "labelled_peaks": 110, "precursor_mass_error_ppm": "1.462",
+    "fig3b": {"peptidoform": "AQNSC[UNIMOD:4]PIC[UNIMOD:4]QK", "labelled_peaks": 79,  # 110 in the published figure "precursor_mass_error_ppm": "1.462",
               "legend_without": ["a+1", "d-alt"], "legend_with": ["precursor"]},
     "mirror_labels_removed": {"s5a": [], "s5b": ["y22++", "y23++", "y24++"], "s5c": ["b3+", "b6+", "y14+", "y15+", "y15++", "y17++"], "s5d": []},
 }
-# sha256 of the Figure 3A peak labels (ion types of its legend, 0.05 Da, max isotope 2, neutral losses) from 0.1.10,
-# the version of the published figure: 3A must come out with exactly these labels.
-FIG3A_LABELS_SHA256 = "a02da17e233777f6ada441a933c58a533aa7bbe1f192ed36d2916f67c623c44c"
+# sha256 of the Figure 3A peak labels with the annotation defaults (20 ppm; a, b, y, immonium, precursor; max isotope 2,
+# neutral losses): 3A must come out with exactly these labels. The published (0.1.10) labels were a02da17e....
+FIG3A_LABELS_SHA256 = "0e8c6301f6046646520eaf7df133812d4be50be484202e74a5975df6da3521e9"
 
 CAUSES = {  # metric -> issue/PR, for CHANGES.md
     "spectral_angle": "#72 (PR #99), #74 (PR #103), #83 (PR #106): metric profile v2",
@@ -316,14 +319,13 @@ def score_psm(candidate: dict[str, Any], observed: dict[str, Any], settings: dic
     return {"observed": observed, "predicted": predicted, "metrics": metrics}
 
 
-def annotation(payload: dict[str, Any], ion_types: str) -> dict[str, Any]:
+def annotation(payload: dict[str, Any]) -> dict[str, Any]:
+    """The Figure 3 annotation: the package's annotation defaults (#202), with the figures' isotope and neutral-loss settings."""
     from proteomics_mcp.core.annotation import annotate_observed_ions
     from proteomics_mcp.models import ObservedSpectrum
 
-    s = payload["metrics"]["annotation_settings"]
     return annotate_observed_ions(ObservedSpectrum(**payload["observed"]), peptidoform=payload["metrics"]["candidate"]["peptidoform"],
-                                  tolerance=s["tolerance"], tolerance_unit=s["tolerance_unit"], ion_types=ion_types, max_isotope=2,
-                                  neutral_losses=True)
+                                  **FIG3_ANNOTATION)
 
 
 def mirror_labels(payload: dict[str, Any]) -> set[tuple[int, str]]:
@@ -365,16 +367,16 @@ def verify(results: dict[str, dict[str, Any]], ms2pip_version: str, fig2_by_vers
     fig3a = results["fig3a"]
     if fig3a["new"]["metrics"]["candidate"]["peptidoform"] != fig3a["published"]["metrics"]["candidate"]["peptidoform"]:
         problems.append("Figure 3A peptidoform differs from the published payload")
-    labels = annotation(fig3a["new"], FIG3A_ION_TYPES)
+    labels = annotation(fig3a["new"])
     if labels["annotated_peak_count"] != EXPECTED["fig3a"]["labelled_peaks"]:
         problems.append(f"Figure 3A labelled peaks: {labels['annotated_peak_count']}, expected {EXPECTED['fig3a']['labelled_peaks']}")
     if hashlib.sha256(json.dumps(labels["annotations"]).encode()).hexdigest() != FIG3A_LABELS_SHA256:
-        problems.append("Figure 3A peak labels differ from the published (0.1.10) labels")
+        problems.append("Figure 3A peak labels differ from the expected labels (annotation defaults)")
     fig3b = results["fig3b"]["new"]
     expected_3b = EXPECTED["fig3b"]
     if fig3b["metrics"]["candidate"]["peptidoform"] != expected_3b["peptidoform"]:
         problems.append(f"Figure 3B peptidoform {fig3b['metrics']['candidate']['peptidoform']}, expected {expected_3b['peptidoform']}")
-    labels_3b = annotation(fig3b, FIG3B_ION_TYPES)
+    labels_3b = annotation(fig3b)
     if labels_3b["annotated_peak_count"] != expected_3b["labelled_peaks"]:
         problems.append(f"Figure 3B labelled peaks: {labels_3b['annotated_peak_count']}, expected {expected_3b['labelled_peaks']}")
     precursor = printed(fig3b["metrics"].get("precursor_mass_error_ppm"), "{:.3f}")
@@ -1102,14 +1104,18 @@ def changes_markdown(results: dict[str, dict[str, Any]], fig2_by_version: dict[s
     lines += [f"Panel A: matched peaks {', '.join(removed)} are no longer matched (grey instead of blue); the 14 labelled peaks are "
               "unchanged. Their predicted ions fall below the 0.1% cut-off (#83, PR #106). Unchanged: confidence 100.0%, raw score "
               "−2.80e-04, next beam NA.", ""]
-    lines += ["## Figure 3", "", "**3A → unchanged.** Same peptidoform (`DM[UNIMOD:35]HGVTSHLSNQELQDLVEFMK`), same 237 peak labels as 0.1.10. "
-              "Rendering note: the sequence stubs read `DM(ox)HGVTSH…`; the published panel shows `DMHGVTSH…` (pre-release renderer; "
-              "every release since 0.1.8 shows the modification). Keep the published 3A or accept the stub notation.", ""]
+    a_new = annotation(results["fig3a"]["new"])
+    lines += ["## Figure 3", "", "Both panels are annotated with the package's annotation defaults (20 ppm; a, b, y, immonium and precursor "
+              "ions; #202), not the published 0.05 Da with extended ion families: the figures show what the software does by default.", "",
+              f"**3A → image changes (annotation defaults).** Same peptidoform (`DM[UNIMOD:35]HGVTSHLSNQELQDLVEFMK`). Labelled peaks 237 → "
+              f"{a_new['annotated_peak_count']}; the legend loses c, x, z and z-dot. Rendering note: the sequence stubs read "
+              "`DM(ox)HGVTSH…`; the published panel shows `DMHGVTSH…` (pre-release renderer; every release since 0.1.8 shows the "
+              "modification).", ""]
     b_old, b_new = results["fig3b"]["published"], results["fig3b"]["new"]
     ann_old = b_old["metrics"]["annotation_summary"]  # the published (0.1.10) labels, stored with the panel's settings
-    ann_new = annotation(b_new, FIG3B_ION_TYPES)
+    ann_new = annotation(b_new)
     changed_labels = sum(1 for a, b in zip(ann_old["annotations"], ann_new["annotations"]) if a != b)
-    lines += [f"**3B → image changes (published image wrong).** Peptidoform `{b_old['metrics']['candidate']['peptidoform']}` → "
+    lines += [f"**3B → image changes (published image wrong; annotation defaults).** Peptidoform `{b_old['metrics']['candidate']['peptidoform']}` → "
               f"`{b_new['metrics']['candidate']['peptidoform']}`: the MaxQuant parameters fix carbamidomethyl on C (#101, PR #112). "
               f"Labelled peaks {ann_old['annotated_peak_count']} → {ann_new['annotated_peak_count']}; {changed_labels} peak labels change. "
               f"Legend: {', '.join(sorted(set(ann_old['ion_type_counts']) - set(ann_new['ion_type_counts'])))} removed, "
@@ -1268,18 +1274,17 @@ def main(argv: list[str] | None = None) -> int:
             render_static_spectrum(results[key]["new"], panels / f"{stem}{suffix}", view="mirror", label_top_n=MIRROR_LABELS, title=title)
         return panels / f"{stem}.pdf"
 
-    def annotated(key: str, stem: str, ion_types: str, title: str) -> Path:
+    def annotated(key: str, stem: str, title: str) -> Path:
         for suffix in (".pdf", ".png"):
-            # the published Figure 3 was annotated at 0.05 Da; the package default is 20 ppm since #202
-            render_static_spectrum(results[key]["new"], panels / f"{stem}{suffix}", view="annotated", ion_types=ion_types, max_isotope=2,
-                                   tolerance=0.05, tolerance_unit="Da", neutral_losses=True, include_fragment_sequences=True,
-                                   label_top_n=ANNOTATED_LABELS, title=title)
+            # the annotation defaults (#202): the figure shows what the software does by default
+            render_static_spectrum(results[key]["new"], panels / f"{stem}{suffix}", view="annotated", **FIG3_ANNOTATION,
+                                   include_fragment_sequences=True, label_top_n=ANNOTATED_LABELS, title=title)
         return panels / f"{stem}.pdf"
 
     log("rendering spectrum panels")
     fig2a = mirror("fig2", "Figure2A")
-    fig3a = annotated("fig3a", "Figure3A", FIG3A_ION_TYPES, "Modified peptidoform annotation")
-    fig3b = annotated("fig3b", "Figure3B", FIG3B_ION_TYPES, "Observed spectrum with extended ion series")
+    fig3a = annotated("fig3a", "Figure3A", "Modified peptidoform annotation")
+    fig3b = annotated("fig3b", "Figure3B", "Observed spectrum with extended ion series")
     s5 = {letter: mirror(key, f"Suppl_figure5{letter}", PSMS[key]["title"]) for key, letter in (("s5a", "A"), ("s5b", "B"), ("s5c", "C"), ("s5d", "D"))}
     html = work / "fig2_mirror.html"
     render_spectrum_comparison_html(results["fig2"]["new"], html)
@@ -1340,6 +1345,12 @@ def main(argv: list[str] | None = None) -> int:
     for key, spec in PSMS.items():
         for rel in (spec["table"], f"{EXAMPLES}/{spec['payload']}"):
             inputs[rel] = {"sha256": file_digest(supplement / rel)}
+    from proteomics_mcp.core.annotation import (
+        ANNOTATION_DEFAULT_ION_TYPES,
+        ANNOTATION_DEFAULT_TOLERANCE,
+        ANNOTATION_DEFAULT_TOLERANCE_UNIT,
+    )
+
     manifest = {
         "started": started, "finished": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "command": user_command(), "interpreter": Path(sys.executable).as_posix(), "cwd": Path.cwd().as_posix(),
@@ -1349,7 +1360,9 @@ def main(argv: list[str] | None = None) -> int:
         "figure_environment": {"pinned": FIGURE_ENVIRONMENT, "requirements": "work/requirements_figures.txt",
                                "requirements_sha256": file_digest(work / "requirements_figures.txt") if (work / "requirements_figures.txt").is_file() else None},
         "settings": {"metric_profile": "v2 (package default)", "tolerance": "0.05 Da", "predictor": PREDICTOR, "mirror_label_top_n": MIRROR_LABELS,
-                     "annotated_label_top_n": ANNOTATED_LABELS, "figure3a_ion_types": FIG3A_ION_TYPES, "figure3b_ion_types": FIG3B_ION_TYPES},
+                     "annotated_label_top_n": ANNOTATED_LABELS,
+                     "figure3_annotation": {"tolerance": f"{ANNOTATION_DEFAULT_TOLERANCE:g} {ANNOTATION_DEFAULT_TOLERANCE_UNIT}",
+                                            "ion_types": ANNOTATION_DEFAULT_ION_TYPES, **FIG3_ANNOTATION, "source": "package defaults (#202)"}},
         "psms": {key: {"table": spec["table"], "adapter": spec["adapter"], "peptidoform": results[key]["new"]["metrics"]["candidate"]["peptidoform"],
                        "scan_number": results[key]["new"]["metrics"]["candidate"]["scan_number"],
                        "run": results[key]["new"]["metrics"]["candidate"].get("experiment_name"),

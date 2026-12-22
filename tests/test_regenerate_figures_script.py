@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from proteomics_mcp.core.annotation import annotate_observed_ions
-from proteomics_mcp.models import ObservedSpectrum
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "regenerate_figures.py"
@@ -52,13 +50,17 @@ def test_expected_values_cover_every_supplementary_figure5_panel(script):
 
 
 @pytest.mark.skipif(not FIG3A_PAYLOAD.is_file(), reason="examples/ is only available in a repository checkout")
-def test_figure3a_labels_match_the_published_figure(script):
-    """Figure 3A must come out identical: the package's labels for it equal those of 0.1.10 (the published figure)."""
+def test_figure3_uses_the_annotation_defaults(script):
+    """Figure 3 shows what the software does by default (#202): the script's Figure 3A labels are the package's default
+    annotation of the published spectrum, not the published 0.05 Da extended-family labels."""
     payload = json.loads(FIG3A_PAYLOAD.read_text())
-    labels = annotate_observed_ions(ObservedSpectrum(**payload["observed"]), peptidoform=payload["metrics"]["candidate"]["peptidoform"],
-                                    tolerance=0.05, tolerance_unit="Da", ion_types=script.FIG3A_ION_TYPES, max_isotope=2, neutral_losses=True)
-    assert labels["annotated_peak_count"] == script.EXPECTED["fig3a"]["labelled_peaks"]
+    labels = script.annotation(payload)
+    assert (labels["tolerance"], labels["tolerance_unit"]) == (20.0, "ppm")
+    assert set(labels["ion_type_counts"]) <= {"a", "b", "y", "immonium", "precursor"}
+    assert labels["annotated_peak_count"] == script.EXPECTED["fig3a"]["labelled_peaks"] == 174
     assert hashlib.sha256(json.dumps(labels["annotations"]).encode()).hexdigest() == script.FIG3A_LABELS_SHA256
+    source = Path(script.__file__).read_text(encoding="utf-8")
+    assert 'tolerance=0.05, tolerance_unit="Da", neutral_losses=True' not in source  # no pinned annotation settings
 
 
 def test_figure2_strip_shows_the_engine_scores(script):
