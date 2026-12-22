@@ -1,5 +1,6 @@
 """Spectrum prediction backends."""
 
+from proteomics_mcp.core.peptide_input import split_charge
 from proteomics_mcp.models.schemas import PredictedSpectrum
 from proteomics_mcp.predictors.koina import describe_koina_model, predict_fragments_koina, predict_fragments_koina_batch
 from proteomics_mcp.predictors.mock import mock_predicted_spectrum
@@ -20,6 +21,7 @@ def predict_fragments(
     koina_timeout_seconds: float = 30.0,
     koina_cache_dir: str | None = None,
 ) -> PredictedSpectrum:
+    peptidoform, precursor_charge = split_charge(peptidoform, precursor_charge, charge_field="precursor_charge")  # #196
     if backend == "mock":
         return mock_predicted_spectrum(peptidoform, precursor_charge)
     if backend == "ms2pip":
