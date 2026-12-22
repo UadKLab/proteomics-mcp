@@ -3,6 +3,8 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import sys
+import sysconfig
 import urllib.error
 from pathlib import Path
 from typing import Any
@@ -90,6 +92,7 @@ from proteomics_mcp.tools.workflows import (
     render_spectra_batch_tool,
     render_spectrum_comparison_tool,
     retrieve_pride_sdrf_tool,
+    list_pride_files_tool,
     retrieve_usi_spectrum_tool,
     score_candidates_tool,
     score_spectrum_tool,
@@ -107,6 +110,56 @@ try:
 except ImportError:  # pragma: no cover - exercised when optional dependency is absent
     MCPServer = None  # type: ignore
     ToolAnnotations = None  # type: ignore
+
+
+def _internal_paths() -> list[str]:
+    """Folders of the installation (the package, the environment, site-packages): not the user's files."""
+    paths = {str(Path(__file__).resolve().parent), sys.prefix, sys.base_prefix, sys.exec_prefix}
+    for key in ("purelib", "platlib", "stdlib", "platstdlib"):
+        value = sysconfig.get_paths().get(key)
+        if value:
+            paths.add(value)
+    return sorted((p for p in paths if p and len(p) > 1), key=len, reverse=True)
+
+
+def scrub_internal_paths(message: str) -> str:
+    """Replace paths inside the installation with "<internal>", so an error passed to a client shows no package
+    internals (#197). Paths the user gave (their tables, spectra, output folders) are left as they are."""
+    for path in _internal_paths():
+        message = message.replace(path, "<internal>")
+    return message
+
+
+# The MCP SDK hides the message of any exception other than ToolError from the
+# client ("Error executing tool <name>"). Re-raise the errors the tools raise
+# deliberately for input the user or agent can correct (bad arguments or tables,
+# missing files, unknown fields or peptides, unreachable services) as ToolError,
+# so the message reaches the agent. Their messages name only the user's own inputs.
+# Anything else (RuntimeError, TypeError, ...) is a defect and stays masked and logged.
+_ACTIONABLE_ERRORS = (
+    MissingOpenMPError,
+    ValueError,  # includes pydantic ValidationError
+    LookupError,  # KeyError, and LookupError for unknown peptides, spectra and SDRF files
+    FileNotFoundError,
+    IsADirectoryError,
+    NotADirectoryError,
+    PermissionError,
+    ConnectionError,
+    TimeoutError,
+    urllib.error.URLError,
+)
+
+def _actionable_message(exc: BaseException) -> str:
+    if isinstance(exc, MissingOpenMPError):
+        return scrub_internal_paths(str(exc))
+    # str(KeyError("x")) is "'x'"; show the message itself
+    detail = exc.args[0] if isinstance(exc, KeyError) and len(exc.args) == 1 else exc
+    return scrub_internal_paths(f"{type(exc).__name__}: {detail}")
+
+
+def actionable_cli_error(exc: BaseException) -> str | None:
+    """The message the CLI prints for an error the user can correct, or None for a defect (#197)."""
+    return _actionable_message(exc) if isinstance(exc, _ACTIONABLE_ERRORS) else None
 
 
 if MCPServer is not None:
@@ -132,38 +185,13 @@ if MCPServer is not None:
         "inspect_scored_batch",
         "inspect_scored_batch_status",
         "load_sdrf",
+        "list_pride_files",
         "annotate_observed_spectrum",
         "summarize_score_metrics",
         "list_dataset_groups",
         "get_peptide_summary",
         "get_peptidoform_summary",
     }
-
-    # The MCP SDK hides the message of any exception other than ToolError from the
-    # client ("Error executing tool <name>"). Re-raise the errors the tools raise
-    # deliberately for input the user or agent can correct (bad arguments or tables,
-    # missing files, unknown fields or peptides, unreachable services) as ToolError,
-    # so the message reaches the agent. Their messages name only the user's own inputs.
-    # Anything else (RuntimeError, TypeError, ...) is a defect and stays masked and logged.
-    _ACTIONABLE_ERRORS = (
-        MissingOpenMPError,
-        ValueError,  # includes pydantic ValidationError
-        LookupError,  # KeyError, and LookupError for unknown peptides, spectra and SDRF files
-        FileNotFoundError,
-        IsADirectoryError,
-        NotADirectoryError,
-        PermissionError,
-        ConnectionError,
-        TimeoutError,
-        urllib.error.URLError,
-    )
-
-    def _actionable_message(exc: BaseException) -> str:
-        if isinstance(exc, MissingOpenMPError):
-            return str(exc)
-        # str(KeyError("x")) is "'x'"; show the message itself
-        detail = exc.args[0] if isinstance(exc, KeyError) and len(exc.args) == 1 else exc
-        return f"{type(exc).__name__}: {detail}"
 
     def _surface_actionable_errors(func: Any) -> Any:
         @functools.wraps(func)
@@ -188,6 +216,7 @@ if MCPServer is not None:
                         "describe_predictor_model",
                         "retrieve_usi_spectrum",
                         "retrieve_pride_sdrf",
+                        "list_pride_files",
                     },
                 )
                 return super(AnnotatedMCPServer, self).tool(
@@ -810,6 +839,22 @@ if MCPServer is not None:
     def retrieve_pride_sdrf(project_accession: str, timeout_seconds: float = 20.0) -> dict[str, Any]:
         """Retrieve and summarize the SDRF metadata for one PRIDE project accession."""
         return retrieve_pride_sdrf_tool(project_accession, timeout_seconds)
+
+    @mcp.tool()
+    def list_pride_files(
+        project_accession: str,
+        category: str | None = None,
+        name_pattern: str | None = None,
+        limit: int | None = 200,
+        timeout_seconds: float = 20.0,
+    ) -> dict[str, Any]:
+        """List the files of a PRIDE project: name, category (RAW, PEAK, SEARCH, RESULT, FASTA, OTHER), size and download URL.
+
+        Use it to find run names for USIs and tables to download. Filter by category or by a file-name pattern such as
+        "*.raw"; limit caps the files returned (default 200, 0 for all), while the totals count every file. It lists
+        files only and downloads nothing.
+        """
+        return list_pride_files_tool(project_accession, category, name_pattern, limit, timeout_seconds)
 
     @mcp.tool()
     def mzml_to_feather(mzml_path: str, output_path: str, ms_level: int = 2) -> dict[str, Any]:

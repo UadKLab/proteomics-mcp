@@ -157,9 +157,10 @@ For software citation, use the metadata in [CITATION.cff](https://github.com/Uad
 
 ## Testing
 
-From a source checkout:
+From a source checkout (pytest is in the `dev` extra, which a plain `uv sync` does not install):
 
 ```bash
+uv sync --extra dev
 uv run pytest -q
 uv run proteomics-mcp --help
 ```

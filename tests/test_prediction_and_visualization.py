@@ -239,7 +239,7 @@ def test_render_observed_spectrum_contains_observed_only_metrics(tmp_path):
     assert "Isolation target m/z" in html
     assert "Scan resolution" in html
     assert "60000" in html
-    assert "Spectrum USI" in html
+    assert "Spectrum ID" in html and "Spectrum USI" not in html  # no USI here (#199)
     assert "Predicted sequence" not in html
     assert "Predictor" not in html
     assert "Acquisition" not in html
@@ -378,7 +378,7 @@ def test_render_annotated_observed_spectrum_supports_configurable_ion_series(mon
     assert "Fragmentation method" in html
     assert "Isolation target m/z" in html
     assert "Precursor charge" in html
-    assert "Spectrum USI" in html
+    assert "Spectrum ID" in html and "Spectrum USI" not in html  # no USI here (#199)
     assert "Scan resolution" not in html
     assert "Spectrum Metadata" not in html
     assert "Observed Annotation" in html
@@ -543,7 +543,7 @@ def test_render_html_contains_metric_tiles_when_metrics_present(tmp_path):
     assert "Fragmentation method" in html
     assert "Isolation target m/z" in html
     assert "Precursor charge" in html
-    assert "Spectrum USI" in html
+    assert "Spectrum ID" in html and "Spectrum USI" not in html  # no USI here (#199)
     assert "metadata-usi" not in html
     assert "word-break: break-word" in html
     assert "Retention time" in html
