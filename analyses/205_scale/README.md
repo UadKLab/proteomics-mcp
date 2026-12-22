@@ -36,7 +36,7 @@ Each set is written in each engine's own table format, so loading parses real fi
 ## Method
 
 Each step is one of the package's tools, run in a fresh Python process. The step's peak resident memory (RSS) is
-its own, measured by the parent with `wait4`. Its time is the tool call's wall time, from inside the process, so
+its own, measured inside the process (getrusage; the peak working set on Windows). Its time is the tool call's wall time, from inside the process, so
 interpreter start and imports are not included; the baseline import RSS is recorded separately.
 
 | Step | Tool | What it does |

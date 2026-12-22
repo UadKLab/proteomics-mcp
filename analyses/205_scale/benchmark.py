@@ -107,12 +107,36 @@ def run_step(step: str, spec: dict[str, Any]) -> dict[str, Any]:
     raise ValueError(f"unknown step {step}")
 
 
+def peak_rss_bytes() -> int:
+    """This process's peak resident memory so far: getrusage on Linux and macOS, the peak working set on Windows."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class Counters(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD), ("PeakWorkingSetSize", ctypes.c_size_t),
+                        ("WorkingSetSize", ctypes.c_size_t), ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPagedPoolUsage", ctypes.c_size_t), ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaNonPagedPoolUsage", ctypes.c_size_t), ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+
+        counters = Counters()
+        counters.cb = ctypes.sizeof(Counters)
+        process = ctypes.windll.kernel32.GetCurrentProcess()
+        ctypes.windll.psapi.GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb)
+        return int(counters.PeakWorkingSetSize)
+    import resource
+
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak if sys.platform == "darwin" else peak * 1024  # bytes on macOS, KiB on Linux
+
+
 def worker(argv: list[str]) -> int:
     step, spec_path, out_path = argv
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
     started = time.perf_counter()
     report = run_step(step, spec)
     report["call_seconds"] = time.perf_counter() - started
+    report["peak_rss_bytes"] = peak_rss_bytes()  # the whole process: interpreter, imports and the step
     Path(out_path).write_text(json.dumps(report), encoding="utf-8")
     return 0
 
@@ -123,13 +147,12 @@ def measure(step: str, spec: dict[str, Any], work: Path) -> dict[str, Any]:
     spec_path, out_path = work / f"{step}.spec.json", work / f"{step}.out.json"
     spec_path.write_text(json.dumps(spec), encoding="utf-8")
     started = time.perf_counter()
-    child = subprocess.Popen([sys.executable, __file__, "--worker", step, str(spec_path), str(out_path)], cwd=str(work))
-    _, status, usage = os.wait4(child.pid, 0)
+    code = subprocess.run([sys.executable, __file__, "--worker", step, str(spec_path), str(out_path)], cwd=str(work), check=False).returncode
     wall = time.perf_counter() - started
-    if os.waitstatus_to_exitcode(status) != 0:
-        raise RuntimeError(f"step {step} failed (exit {os.waitstatus_to_exitcode(status)}); spec {spec_path}")
-    peak = usage.ru_maxrss if sys.platform == "darwin" else usage.ru_maxrss * 1024  # bytes on macOS, KiB on Linux
-    return {"wall_seconds": wall, "peak_rss_mb": peak / 2**20, **json.loads(out_path.read_text(encoding="utf-8"))}
+    if code != 0:
+        raise RuntimeError(f"step {step} failed (exit {code}); spec {spec_path}")
+    report = json.loads(out_path.read_text(encoding="utf-8"))
+    return {"wall_seconds": wall, "peak_rss_mb": report.pop("peak_rss_bytes") / 2**20, **report}
 
 
 # --- inputs ------------------------------------------------------------------------------------------------------------
@@ -407,6 +430,18 @@ def hardware() -> dict[str, Any]:
     if sys.platform == "darwin":
         cpu, ram = sysctl("machdep.cpu.brand_string"), int(sysctl("hw.memsize") or 0)
         os_name = f"macOS {platform.mac_ver()[0]}"
+    elif sys.platform == "win32":
+        import ctypes
+
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+        status = MemoryStatus()
+        status.dwLength = ctypes.sizeof(MemoryStatus)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+        cpu, ram, os_name = platform.processor() or platform.machine(), int(status.ullTotalPhys), platform.platform()
     else:
         cpu, ram = platform.processor() or platform.machine(), os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
         os_name = platform.platform()
