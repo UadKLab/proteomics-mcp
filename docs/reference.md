@@ -212,6 +212,8 @@ Batch scoring adds the settings as columns of the scored table and to the scorin
 
 Observed-spectrum annotation is implemented internally. It supports standard terminal-ion families, exotic families, immonium ions, reporter ions, precursor-related peaks, isotope variants, and optional neutral losses. Use `ion_types=by` for b/y ions, `all` for the broad set, or `exotic` for exotic terminal-ion families.
 
+**Annotation defaults.** `annotate_observed_spectrum`, `render_annotated_observed_spectrum` and `render_static_spectrum` annotate at **20 ppm** with the ion families HCD and CID produce, **`a,b,y,immonium,precursor`**. Both stay settings (`tolerance` / `tolerance_unit`, `ion_types`). The defaults come from the random-match analysis in `analyses/207_random_matches/` (#207): on 257 spectra from five datasets, 0.05 Da with every ion family let shuffled sequences match 59–74% as many peaks as the correct sequence; 20 ppm with these families brings that to 18–33%, keeps every dataset's matches above chance, and covers the widest fragment-error spread seen (about ±18 ppm). Up to 0.2.0 the defaults were `ion_types=by` at `0.05 Da`; pass `tolerance=0.05, tolerance_unit=Da, ion_types=by` to reproduce that output. Scoring is not affected: `score_spectrum` and `score_candidates` keep their own `tolerance` (default `0.05 Da`) and annotation settings.
+
 ## Rendering
 
 - `render_spectrum_comparison`: observed-vs-predicted mirror plot with scoring evidence.

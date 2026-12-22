@@ -285,6 +285,14 @@ def _charged_mz(neutral_mass: float, charge: int) -> float:
     return (neutral_mass + charge * PROTON_MASS) / charge
 
 
+# Annotation defaults (#202, decided in #207): 20 ppm and the ion families HCD/CID produce. At 0.05 Da with every family,
+# 59-74% of a correct sequence's matches were also matched by shuffled sequences; at 20 ppm with these families 18-33%,
+# keeping every dataset's matches above chance and covering its fragment errors (Arabidopsis spreads to about 18 ppm).
+# The 0.2.0 behaviour: ion_types="by", tolerance=0.05, tolerance_unit="Da".
+ANNOTATION_DEFAULT_ION_TYPES = "a,b,y,immonium,precursor"
+ANNOTATION_DEFAULT_TOLERANCE = 20.0
+ANNOTATION_DEFAULT_TOLERANCE_UNIT = "ppm"
+
 BASE_ION_TYPES = {"a", "b", "c", "x", "y", "z"}
 EXOTIC_ION_TYPES = {"a+1", "z-dot", "d", "d-alt", "w", "w-alt"}
 AUXILIARY_ION_TYPES = {"immonium", "reporter", "precursor"}
@@ -573,9 +581,9 @@ def annotate_observed_ions(
     observed: ObservedSpectrum,
     *,
     peptidoform: str,
-    tolerance: float = 0.05,
-    tolerance_unit: str = "Da",
-    ion_types: str = "by",
+    tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+    tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
+    ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
     max_isotope: int = 0,
     max_ion_charge: int | None = None,
     neutral_losses: dict[str, float] | bool | None = None,

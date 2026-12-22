@@ -25,7 +25,12 @@ from proteomics_mcp.adapters.instanovo import load_instanovo_predictions
 from proteomics_mcp.adapters.maxquant import load_maxquant_psms
 from proteomics_mcp.adapters.proteome_discoverer import load_proteome_discoverer_psms
 from proteomics_mcp.config import load_config
-from proteomics_mcp.core.annotation import annotate_observed_ions
+from proteomics_mcp.core.annotation import (
+    ANNOTATION_DEFAULT_ION_TYPES,
+    ANNOTATION_DEFAULT_TOLERANCE,
+    ANNOTATION_DEFAULT_TOLERANCE_UNIT,
+    annotate_observed_ions,
+)
 from proteomics_mcp.core.dataset import (
     build_dashboard_summary,
     bin_2d_numeric_distribution,
@@ -2175,9 +2180,9 @@ def annotate_observed_spectrum_tool(
     observed: dict[str, Any],
     *,
     peptidoform: str,
-    ion_types: str = "by",
-    tolerance: float = 0.05,
-    tolerance_unit: str = "Da",
+    ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+    tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+    tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
     max_isotope: int = 2,
     max_ion_charge: int | None = None,
     neutral_losses: bool = False,
@@ -2657,9 +2662,9 @@ def render_annotated_observed_spectrum_tool(
     output_path: str | None = None,
     *,
     peptidoform: str | None = None,
-    ion_types: str = "by",
-    tolerance: float = 0.05,
-    tolerance_unit: str = "Da",
+    ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+    tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+    tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
     max_isotope: int = 2,
     max_ion_charge: int | None = None,
     neutral_losses: bool = False,
@@ -2684,9 +2689,9 @@ def render_static_spectrum_tool(
     *,
     view: str = "mirror",
     peptidoform: str | None = None,
-    ion_types: str = "by",
-    tolerance: float = 0.05,
-    tolerance_unit: str = "Da",
+    ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+    tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+    tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
     max_isotope: int = 2,
     max_ion_charge: int | None = None,
     neutral_losses: bool = False,

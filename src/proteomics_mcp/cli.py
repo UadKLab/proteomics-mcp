@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from proteomics_mcp.core.annotation import ANNOTATION_DEFAULT_ION_TYPES, ANNOTATION_DEFAULT_TOLERANCE, ANNOTATION_DEFAULT_TOLERANCE_UNIT
 from proteomics_mcp.server import run as run_server
 from proteomics_mcp.tools.workflows import (
     annotate_observed_spectrum_tool,
@@ -352,9 +353,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("annotate-observed-spectrum")
     p.add_argument("--spectrum-json", required=True)
     p.add_argument("--peptidoform", required=True)
-    p.add_argument("--ion-types", default="by")
-    p.add_argument("--tolerance", type=float, default=0.05)
-    p.add_argument("--tolerance-unit", default="Da")
+    p.add_argument("--ion-types", default=ANNOTATION_DEFAULT_ION_TYPES, help="ion families (default a,b,y,immonium,precursor; 0.2.0: by)")
+    p.add_argument("--tolerance", type=float, default=ANNOTATION_DEFAULT_TOLERANCE, help="annotation tolerance (default 20; 0.2.0: 0.05)")
+    p.add_argument("--tolerance-unit", default=ANNOTATION_DEFAULT_TOLERANCE_UNIT, help="ppm or Da (default ppm; 0.2.0: Da)")
     p.add_argument("--max-isotope", type=int, default=2)
     p.add_argument("--max-ion-charge", type=int)
     p.add_argument("--neutral-losses", action="store_true")
@@ -438,9 +439,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--input-json", required=True)
     p.add_argument("--output-path")
     p.add_argument("--peptidoform")
-    p.add_argument("--ion-types", default="by")
-    p.add_argument("--tolerance", type=float, default=0.05)
-    p.add_argument("--tolerance-unit", default="Da")
+    p.add_argument("--ion-types", default=ANNOTATION_DEFAULT_ION_TYPES, help="ion families (default a,b,y,immonium,precursor; 0.2.0: by)")
+    p.add_argument("--tolerance", type=float, default=ANNOTATION_DEFAULT_TOLERANCE, help="annotation tolerance (default 20; 0.2.0: 0.05)")
+    p.add_argument("--tolerance-unit", default=ANNOTATION_DEFAULT_TOLERANCE_UNIT, help="ppm or Da (default ppm; 0.2.0: Da)")
     p.add_argument("--max-isotope", type=int, default=2)
     p.add_argument("--max-ion-charge", type=int)
     p.add_argument("--neutral-losses", action="store_true")
@@ -449,9 +450,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output-path", required=True)
     p.add_argument("--view", choices=["mirror", "annotated", "plain"], default="mirror")
     p.add_argument("--peptidoform")
-    p.add_argument("--ion-types", default="by")
-    p.add_argument("--tolerance", type=float, default=0.05)
-    p.add_argument("--tolerance-unit", default="Da")
+    p.add_argument("--ion-types", default=ANNOTATION_DEFAULT_ION_TYPES, help="ion families (default a,b,y,immonium,precursor; 0.2.0: by)")
+    p.add_argument("--tolerance", type=float, default=ANNOTATION_DEFAULT_TOLERANCE, help="annotation tolerance (default 20; 0.2.0: 0.05)")
+    p.add_argument("--tolerance-unit", default=ANNOTATION_DEFAULT_TOLERANCE_UNIT, help="ppm or Da (default ppm; 0.2.0: Da)")
     p.add_argument("--max-isotope", type=int, default=2)
     p.add_argument("--max-ion-charge", type=int)
     p.add_argument("--neutral-losses", action="store_true")

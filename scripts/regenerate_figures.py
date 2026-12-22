@@ -1270,8 +1270,10 @@ def main(argv: list[str] | None = None) -> int:
 
     def annotated(key: str, stem: str, ion_types: str, title: str) -> Path:
         for suffix in (".pdf", ".png"):
+            # the published Figure 3 was annotated at 0.05 Da; the package default is 20 ppm since #202
             render_static_spectrum(results[key]["new"], panels / f"{stem}{suffix}", view="annotated", ion_types=ion_types, max_isotope=2,
-                                   neutral_losses=True, include_fragment_sequences=True, label_top_n=ANNOTATED_LABELS, title=title)
+                                   tolerance=0.05, tolerance_unit="Da", neutral_losses=True, include_fragment_sequences=True,
+                                   label_top_n=ANNOTATED_LABELS, title=title)
         return panels / f"{stem}.pdf"
 
     log("rendering spectrum panels")
