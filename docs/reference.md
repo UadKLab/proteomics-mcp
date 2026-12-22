@@ -244,6 +244,8 @@ The direct `score_candidates` path is suitable for smaller selected sets.
 - Batch orchestration: `build_prediction_batch`, `inspect_prediction_batch*`, `score_from_prediction_batch`, `inspect_scored_batch*`.
 - Visualization: `render_spectrum_comparison`, `render_annotated_observed_spectrum`, `render_observed_spectrum`, `render_static_spectrum`, `render_spectra_batch`.
 
+Every MCP tool has a CLI command of the same name with hyphens (`summarize_score_metrics` → `proteomics-mcp summarize-score-metrics --score-json result.json`), and every CLI command except `serve` is an MCP tool.
+
 ## Validation
 
 ```bash
