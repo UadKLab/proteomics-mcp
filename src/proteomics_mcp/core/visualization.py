@@ -911,6 +911,15 @@ def _ion_count_summary(counts: Any) -> str | None:
     return ", ".join(parts) if parts else None
 
 
+def _spectrum_usi(candidate: dict[str, Any], observed: dict[str, Any]) -> str | None:
+    """The spectrum's USI, if it has one: the candidate's, the one it was retrieved by, or an ID that is a USI (#199)."""
+    metadata = observed.get("metadata") if isinstance(observed.get("metadata"), dict) else {}
+    for value in (candidate.get("usi"), metadata.get("usi"), observed.get("spectrum_id"), candidate.get("spectrum_id")):
+        if isinstance(value, str) and value.strip().lower().startswith("mzspec:"):
+            return value.strip()
+    return None
+
+
 def _scan_from_usi(usi: Any) -> str | None:
     if not usi:
         return None
@@ -973,6 +982,7 @@ def _prediction_metadata_panel(
     predictor_label = " / ".join(str(part) for part in (predictor, model) if part)
     scan_number = candidate.get("scan_number") or observed.get("scan_number") or _scan_from_usi(candidate.get("usi"))
     spectrum_id = candidate.get("spectrum_id") or observed.get("spectrum_id")
+    usi = _spectrum_usi(candidate, observed)
     isolation_target = f"{precursor_target_mz:.5f}" if precursor_target_mz is not None else None
     fragmentation_method = acquisition.get("fragmentation_method") or predictor_label or "NA"
     items: list[str] = []
@@ -985,7 +995,7 @@ def _prediction_metadata_panel(
             _metadata_item("Isolation target m/z", isolation_target),
             _metadata_item("Precursor charge", precursor_charge),
             _metadata_item("Retention time", _retention_minutes_display(acquisition.get("retention_time_seconds"))),
-            _metadata_item("Collision energy", acquisition.get("collision_energy")),
+            _metadata_item("Collision energy", _collision_energy_display(predicted, acquisition)),
         ]
     )
     if acquisition.get("scan_header"):
@@ -999,7 +1009,7 @@ def _prediction_metadata_panel(
     items.extend(
         [
             _metadata_item("Scan", scan_number),
-            _metadata_item("Spectrum USI", spectrum_id),
+            _metadata_item("Spectrum USI", usi) if usi else _metadata_item("Spectrum ID", spectrum_id),
         ]
     )
     if include_predictor:
@@ -1012,6 +1022,26 @@ def _prediction_metadata_panel(
     )
 
 
+def _collision_energy_display(predicted: dict[str, Any], acquisition: dict[str, Any]) -> str:
+    """The collision energy the prediction used, with its source; else the spectrum's own, which no model used (#198)."""
+    metadata = predicted.get("metadata") or {}
+    used = metadata.get("collision_energy")
+    if used is not None:
+        source = metadata.get("collision_energy_source") or "source not recorded"
+        try:
+            shown = f"{float(used):g}"
+        except (TypeError, ValueError):
+            shown = str(used)
+        return f"{shown} NCE, used for the prediction ({source})"
+    spectrum_energy = acquisition.get("collision_energy")
+    if not spectrum_energy:
+        return "NA"
+    predictor = str(predicted.get("predictor_name") or "")
+    if predictor and predictor != "koina":
+        return f"{spectrum_energy}; not used: {predictor} takes no collision energy"
+    return str(spectrum_energy)
+
+
 def _normalized_acquisition_summary(
     observed: dict[str, Any],
     predicted: dict[str, Any] | None = None,
@@ -1019,6 +1049,8 @@ def _normalized_acquisition_summary(
 ) -> dict[str, Any]:
     extracted = acquisition_metadata_summary(observed, predicted)
     summary = {**extracted, **(existing or {})}
+    if not summary.get("collision_energy") and extracted.get("collision_energy"):  # a stored "NA" must not hide it (#198)
+        summary["collision_energy"] = extracted["collision_energy"]
     if not summary.get("instrument_model") and extracted.get("instrument_model"):
         summary["instrument_model"] = extracted["instrument_model"]
     if extracted.get("detector_type"):

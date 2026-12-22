@@ -59,6 +59,7 @@ from proteomics_mcp.core.dataset import (
     write_dataset_outputs,
 )
 from proteomics_mcp.core.instanovo_export import export_table_to_instanovo
+from proteomics_mcp.core.peptide_input import check_charge, check_peptidoform, split_charge
 from proteomics_mcp.core.sdrf import load_sdrf_summary, retrieve_pride_sdrf
 from proteomics_mcp.core.scoring import score_candidate_spectrum
 from proteomics_mcp.core.runs import SPECTRA_RUN_COLUMNS, candidate_run, run_name, spectra_run_names
@@ -444,6 +445,12 @@ def _resolve_collision_energy(config: Any, argument: float | None, spectrum: Any
     else:
         why = "no spectrum"
     return float(config.koina_collision_energy), f"config koina_collision_energy ({why})"
+
+
+def _checked_peptide_input(peptidoform: Any, charge: Any, *, field: str, charge_field: str) -> tuple[str, int]:
+    """A tool's peptidoform and charge, checked before anything runs; errors name the argument (#196)."""
+    peptidoform, charge = split_charge(peptidoform, charge, field=field, charge_field=charge_field)
+    return check_peptidoform(peptidoform, field=field), check_charge(charge, field=charge_field)
 
 
 def _predict_fragment_spectrum(
@@ -2041,6 +2048,7 @@ def predict_fragments_tool(
     config_path: str | None = None,
     collision_energy: float | None = None,
 ) -> dict[str, Any]:
+    peptidoform, charge = _checked_peptide_input(peptidoform, charge, field="peptidoform", charge_field="charge")
     config = load_config(
         config_path,
         {
@@ -2228,6 +2236,9 @@ def score_spectrum_tool(
         },
     )
     candidate_model = _model_from_argument(CandidatePSM, candidate, "candidate")
+    check_peptidoform(candidate_model.peptidoform, field="candidate.peptidoform")
+    if candidate_model.precursor_charge is not None:
+        candidate_model.precursor_charge = check_charge(candidate_model.precursor_charge, field="candidate.precursor_charge")
     observed_model = _model_from_argument(ObservedSpectrum, observed, "observed")
     if predicted is None:
         charge = candidate_model.precursor_charge or observed_model.precursor_charge or 2
