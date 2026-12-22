@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from proteomics_mcp import __version__
+from proteomics_mcp.core.annotation import ANNOTATION_DEFAULT_ION_TYPES, ANNOTATION_DEFAULT_TOLERANCE, ANNOTATION_DEFAULT_TOLERANCE_UNIT
 from proteomics_mcp.resources.docs import SCHEMAS
 
 # --- Logging --------------------------------------------------------------
@@ -907,9 +908,9 @@ if MCPServer is not None:
     def annotate_observed_spectrum(
         observed: dict[str, Any],
         peptidoform: str,
-        ion_types: str = "by",
-        tolerance: float = 0.05,
-        tolerance_unit: str = "Da",
+        ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+        tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+        tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
         max_isotope: int = 2,
         max_ion_charge: int | None = None,
         neutral_losses: bool = False,
@@ -1136,9 +1137,9 @@ if MCPServer is not None:
         payload_or_observed: dict[str, Any],
         output_path: str | None = None,
         peptidoform: str | None = None,
-        ion_types: str = "by",
-        tolerance: float = 0.05,
-        tolerance_unit: str = "Da",
+        ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+        tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+        tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
         max_isotope: int = 2,
         max_ion_charge: int | None = None,
         neutral_losses: bool = False,
@@ -1162,9 +1163,9 @@ if MCPServer is not None:
         output_path: str,
         view: str = "mirror",
         peptidoform: str | None = None,
-        ion_types: str = "by",
-        tolerance: float = 0.05,
-        tolerance_unit: str = "Da",
+        ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+        tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+        tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
         max_isotope: int = 2,
         max_ion_charge: int | None = None,
         neutral_losses: bool = False,

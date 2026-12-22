@@ -8,7 +8,13 @@ from typing import Any
 
 from proteomics_mcp.adapters.modifications import format_peptidoform_for_display
 from proteomics_mcp.core.acquisition import acquisition_metadata_summary
-from proteomics_mcp.core.annotation import annotate_observed_ions, parse_peptidoform
+from proteomics_mcp.core.annotation import (
+    ANNOTATION_DEFAULT_ION_TYPES,
+    ANNOTATION_DEFAULT_TOLERANCE,
+    ANNOTATION_DEFAULT_TOLERANCE_UNIT,
+    annotate_observed_ions,
+    parse_peptidoform,
+)
 from proteomics_mcp.core.html_safety import to_script_json
 from proteomics_mcp.core.scoring import precursor_mass_errors
 from proteomics_mcp.models.schemas import ObservedSpectrum, PredictedSpectrum, SpectrumMetricResult, model_dump
@@ -1353,9 +1359,9 @@ def render_annotated_observed_spectrum_html(
     output_path: str | Path | None = None,
     *,
     peptidoform: str | None = None,
-    ion_types: str = "by",
-    tolerance: float = 0.05,
-    tolerance_unit: str = "Da",
+    ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+    tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+    tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
     max_isotope: int = 2,
     max_ion_charge: int | None = None,
     neutral_losses: bool = False,
@@ -1635,9 +1641,9 @@ def render_static_spectrum(
     *,
     view: str = "mirror",
     peptidoform: str | None = None,
-    ion_types: str = "by",
-    tolerance: float = 0.05,
-    tolerance_unit: str = "Da",
+    ion_types: str = ANNOTATION_DEFAULT_ION_TYPES,
+    tolerance: float = ANNOTATION_DEFAULT_TOLERANCE,
+    tolerance_unit: str = ANNOTATION_DEFAULT_TOLERANCE_UNIT,
     max_isotope: int = 2,
     max_ion_charge: int | None = None,
     neutral_losses: bool = False,

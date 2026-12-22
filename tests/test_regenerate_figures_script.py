@@ -56,7 +56,7 @@ def test_figure3a_labels_match_the_published_figure(script):
     """Figure 3A must come out identical: the package's labels for it equal those of 0.1.10 (the published figure)."""
     payload = json.loads(FIG3A_PAYLOAD.read_text())
     labels = annotate_observed_ions(ObservedSpectrum(**payload["observed"]), peptidoform=payload["metrics"]["candidate"]["peptidoform"],
-                                    tolerance=0.05, ion_types=script.FIG3A_ION_TYPES, max_isotope=2, neutral_losses=True)
+                                    tolerance=0.05, tolerance_unit="Da", ion_types=script.FIG3A_ION_TYPES, max_isotope=2, neutral_losses=True)
     assert labels["annotated_peak_count"] == script.EXPECTED["fig3a"]["labelled_peaks"]
     assert hashlib.sha256(json.dumps(labels["annotations"]).encode()).hexdigest() == script.FIG3A_LABELS_SHA256
 
