@@ -1,18 +1,14 @@
 {
- "generated": "2026-10-29T16:31:46+00:00",
- "command": "uv run python scripts/regenerate_examples.py --cache-dir ~/pmcp/cache-v0.2.0 --source-of v0.2.0",
+ "generated": "2026-12-22T13:22:17+00:00",
+ "command": "uv run python scripts/regenerate_examples.py --cache-dir ~/pmcp/cache --zenodo-zip ~/pmcp/cache/zenodo-23295902-supplement.zip",
  "package": {
   "proteomics-mcp": "0.2.0",
-  "source_sha256": "b8205669cf36532ce9ee0b0da7066629c190499295177f44c3d40333c5a155ad"
+  "source_sha256": "4d3f448b5717024b82e810963a8fa4ccf46da588d9d838919fe5bf449ba234f1"
  },
- "source_of": {
-  "tag": "v0.2.0",
-  "sha256": "b8205669cf36532ce9ee0b0da7066629c190499295177f44c3d40333c5a155ad",
-  "equal": true
- },
+ "source_of": null,
  "git": {
-  "sha": "5359d9693055f02c356cf6647a795adc23af27eb",
-  "describe": "v0.2.0-11-g5359d96",
+  "sha": "116c0c4638b9f2a163833430dee723b080093d67",
+  "describe": "v0.2.0-91-g116c0c4",
   "dirty": false
  },
  "ms2pip": "4.1.2",
