@@ -38,7 +38,8 @@ def _call_tool(name: str, arguments: dict):
 @pytest.mark.parametrize(
     ("peptidoform", "expected"),
     [
-        ("PEPTIDEB1", "MS2PIP cannot predict 'PEPTIDEB1' with charge 2: not a peptidoform psm_utils can parse"),
+        # since #196 the tool refuses it before MS2PIP runs; the predictor's own conversion is tested below
+        ("PEPTIDEB1", "'peptidoform' 'PEPTIDEB1' has characters that are not amino-acid residues"),
         ("A" * 120, "120 residues; MS2PIP takes at most 100"),
     ],
     ids=["unparseable", "too-long"],
@@ -50,6 +51,14 @@ def test_ms2pip_input_errors_reach_the_client(ms2pip_runtime, peptidoform, expec
     text = result.content[0].text
     assert expected in text  # the SDK prefixes it with "Error executing tool predict_fragments: "
     assert text != "Error executing tool predict_fragments" and "Traceback" not in text
+
+
+def test_ms2pip_parse_error_becomes_a_prediction_error(ms2pip_runtime):
+    from proteomics_mcp.predictors.ms2pip import predict_fragments_ms2pip, predict_fragments_ms2pip_batch
+
+    for predict in (lambda: predict_fragments_ms2pip("PEPTIDEB1", 2), lambda: predict_fragments_ms2pip_batch([("PEPTIDEB1", 2)])):
+        with pytest.raises(PredictionError, match="MS2PIP cannot predict 'PEPTIDEB1' with charge 2: not a peptidoform psm_utils can parse"):
+            predict()
 
 
 def test_prediction_error_is_actionable():

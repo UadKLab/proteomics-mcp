@@ -10,6 +10,7 @@ from urllib import error as urllib_error, parse, request
 
 from proteomics_mcp.adapters.modifications import normalize_peptidoform_to_unimod_style
 from proteomics_mcp.core.annotation import parse_peptidoform
+from proteomics_mcp.core.peptide_input import split_charge
 from proteomics_mcp.core.ion_annotation import parse_ion_annotation
 from proteomics_mcp.models.schemas import PredictedFragment, PredictedSpectrum
 
@@ -346,6 +347,7 @@ def predict_fragments_koina_batch(
     batch_size: int = _DEFAULT_BATCH_SIZE,
     cache_dir: str | None = None,
 ) -> list[PredictedSpectrum]:
+    items = [split_charge(peptidoform, charge, charge_field="precursor_charge") for peptidoform, charge in items]  # #196
     normalized_items = [(_normalize_peptidoform_for_koina(peptidoform), int(charge)) for peptidoform, charge in items]
     for peptidoform, precursor_charge in normalized_items:
         _validate_prosit_constraints(peptidoform, precursor_charge, model)

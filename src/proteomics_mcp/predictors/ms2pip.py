@@ -7,6 +7,7 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 from proteomics_mcp.core.ion_annotation import parse_ion_annotation, parse_ms2pip_ion_type
+from proteomics_mcp.core.peptide_input import split_charge
 from proteomics_mcp.errors import PredictionError
 from proteomics_mcp.models.schemas import PredictedFragment, PredictedSpectrum
 from proteomics_mcp.openmp import without_pyopenms
@@ -128,6 +129,7 @@ def _predict_fragments_ms2pip_cached(
             raise
         raise actionable from exc
     unimod_threads.install()  # modifications resolve in any worker thread (#209)
+    peptidoform, precursor_charge = split_charge(peptidoform, precursor_charge, charge_field="precursor_charge")  # not "/2/2" (#196)
     requested_max_fragment_charge = max_fragment_charge
     resolved_model = _resolve_ms2pip_model(model, precursor_charge, max_fragment_charge)
     _check_ms2pip_input(peptidoform, precursor_charge)
@@ -200,6 +202,7 @@ def predict_fragments_ms2pip_batch(
 
     grouped: dict[str, list[tuple[int, str, int]]] = {}
     for index, (peptidoform, precursor_charge) in enumerate(requests):
+        peptidoform, precursor_charge = split_charge(peptidoform, precursor_charge, charge_field="precursor_charge")  # not "/2/2" (#196)
         _check_ms2pip_input(peptidoform, precursor_charge)
         resolved_model = _resolve_ms2pip_model(model, precursor_charge, max_fragment_charge)
         grouped.setdefault(resolved_model, []).append((index, peptidoform, precursor_charge))
