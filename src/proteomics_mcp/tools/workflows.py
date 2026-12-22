@@ -983,9 +983,9 @@ def summarize_prediction_accuracy_tool(
 
 
 def render_prediction_accuracy_html_tool(
-    summary: dict[str, Any], output_path: str, title: str = "Prediction accuracy"
+    summary: dict[str, Any], output_path: str, title: str = "Prediction accuracy", embed_plotly: bool = False
 ) -> dict[str, Any]:
-    render_prediction_accuracy_html(summary, title=title, output_path=output_path)
+    render_prediction_accuracy_html(summary, title=title, output_path=output_path, embed_plotly=embed_plotly)
     return {"format": "html", "output_path": str(output_path), "title": title}
 
 
@@ -1036,8 +1036,8 @@ def render_summary_html_tool(summary: dict[str, Any], output_path: str, title: s
     return {"format": "html", "output_path": str(output_path), "title": title}
 
 
-def render_dashboard_html_tool(summary: dict[str, Any], output_path: str, title: str = "Dashboard") -> dict[str, Any]:
-    render_dashboard_bundle_html(summary, title=title, output_path=output_path)
+def render_dashboard_html_tool(summary: dict[str, Any], output_path: str, title: str = "Dashboard", embed_plotly: bool = False) -> dict[str, Any]:
+    render_dashboard_bundle_html(summary, title=title, output_path=output_path, embed_plotly=embed_plotly)
     return {"format": "html", "output_path": str(output_path), "title": title}
 
 
@@ -1055,6 +1055,7 @@ def build_id_dashboard_tool(
     confidence_field: str | None = "confidence",
     mz_field: str = "precursor_mz",
     limit: int | None = None,
+    embed_plotly: bool = False,
     **adapter_options: Any,
 ) -> dict[str, Any]:
     frame = _top_n_frame(_load_candidate_frame(path, adapter, limit=limit, scored_path=scored_path, **adapter_options), top_n)
@@ -1098,7 +1099,7 @@ def build_id_dashboard_tool(
     summary_json.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     dashboard_html = prefix.with_name(prefix.name + "_dashboard.html")
-    render_dashboard_bundle_html(summary, title=f"{prefix.name} dashboard", output_path=dashboard_html)
+    render_dashboard_bundle_html(summary, title=f"{prefix.name} dashboard", output_path=dashboard_html, embed_plotly=embed_plotly)
 
     return {
         "top_n": top_n,
@@ -2586,10 +2587,11 @@ def render_dataset_report_tool(
     sdrf_path: str | None = None,
     pride_project_accession: str | None = None,
     timeout_seconds: float = 20.0,
+    embed_plotly: bool = False,
 ) -> dict[str, Any]:
     sdrf_summary = _resolve_sdrf_summary(sdrf_path=sdrf_path, pride_project_accession=pride_project_accession, timeout_seconds=timeout_seconds)
     aggregation = summarize_dataset_path(scored_path, sdrf_summary=sdrf_summary)
-    html = render_dataset_report_html(aggregation, output_path)
+    html = render_dataset_report_html(aggregation, output_path, embed_plotly=embed_plotly)
     return {
         "format": "html",
         "output_path": output_path,
@@ -2642,13 +2644,13 @@ def get_peptidoform_summary_tool(
     return summary
 
 
-def render_spectrum_comparison_tool(payload: dict[str, Any], output_path: str | None = None) -> dict[str, Any]:
-    html = render_spectrum_comparison_html(payload, output_path)
+def render_spectrum_comparison_tool(payload: dict[str, Any], output_path: str | None = None, embed_plotly: bool = False) -> dict[str, Any]:
+    html = render_spectrum_comparison_html(payload, output_path, embed_plotly=embed_plotly)
     return {"format": "html", "output_path": output_path, "bytes": len(html), "download_image": "plotly-modebar"}
 
 
-def render_observed_spectrum_tool(payload_or_observed: dict[str, Any], output_path: str | None = None) -> dict[str, Any]:
-    html = render_observed_spectrum_html(payload_or_observed, output_path)
+def render_observed_spectrum_tool(payload_or_observed: dict[str, Any], output_path: str | None = None, embed_plotly: bool = False) -> dict[str, Any]:
+    html = render_observed_spectrum_html(payload_or_observed, output_path, embed_plotly=embed_plotly)
     return {"format": "html", "output_path": output_path, "bytes": len(html), "view": "observed_spectrum", "download_image": "plotly-modebar"}
 
 
@@ -2663,6 +2665,7 @@ def render_annotated_observed_spectrum_tool(
     max_isotope: int = 2,
     max_ion_charge: int | None = None,
     neutral_losses: bool = False,
+    embed_plotly: bool = False,
 ) -> dict[str, Any]:
     html = render_annotated_observed_spectrum_html(
         payload_or_observed,
@@ -2674,6 +2677,7 @@ def render_annotated_observed_spectrum_tool(
         max_isotope=max_isotope,
         max_ion_charge=max_ion_charge,
         neutral_losses=neutral_losses,
+        embed_plotly=embed_plotly,
     )
     return {"format": "html", "output_path": output_path, "bytes": len(html), "view": "annotated_observed_spectrum", "download_image": "plotly-modebar"}
 
@@ -2727,6 +2731,7 @@ def _render_batch_item(
     item: dict[str, Any],
     output_dir: Path,
     item_index: int,
+    embed_plotly: bool = False,
 ) -> dict[str, Any]:
     payload = item.get("payload")
     if not isinstance(payload, dict):
@@ -2736,14 +2741,14 @@ def _render_batch_item(
     view_dir.mkdir(parents=True, exist_ok=True)
     output_path = view_dir / f"{stem}.html"
     if view == "comparison":
-        result = render_spectrum_comparison_tool(payload, str(output_path))
+        result = render_spectrum_comparison_tool(payload, str(output_path), embed_plotly=embed_plotly)
     elif view == "observed":
-        result = render_observed_spectrum_tool(payload, str(output_path))
+        result = render_observed_spectrum_tool(payload, str(output_path), embed_plotly=embed_plotly)
     elif view == "annotated":
         annotated_options = item.get("annotated_options") or {}
         if not isinstance(annotated_options, dict):
             raise ValueError("annotated_options must be a JSON object when provided.")
-        result = render_annotated_observed_spectrum_tool(payload, str(output_path), **annotated_options)
+        result = render_annotated_observed_spectrum_tool(payload, str(output_path), **{**annotated_options, "embed_plotly": embed_plotly})
     else:
         raise ValueError(f"Unsupported render view: {view}")
     return {
@@ -2814,6 +2819,7 @@ def render_spectra_batch_tool(
     max_workers: int | None = None,
     validate_only: bool = False,
     status_path: str | None = None,
+    embed_plotly: bool = False,
 ) -> dict[str, Any]:
     if (items is None) == (input_path is None):
         raise ValueError("Exactly one of 'items' or 'input_path' must be provided.")
@@ -2887,7 +2893,7 @@ def render_spectra_batch_tool(
     for view in normalized_views:
         with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix=f"render_{view}") as executor:
             future_map = {
-                executor.submit(_render_batch_item, view=view, item=item, output_dir=batch_dir, item_index=item_index): (item_index, item)
+                executor.submit(_render_batch_item, view=view, item=item, output_dir=batch_dir, item_index=item_index, embed_plotly=embed_plotly): (item_index, item)
                 for item_index, item in enumerate(items)
             }
             for future in as_completed(future_map):

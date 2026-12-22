@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from proteomics_mcp.core.plotly_js import plotly_script
 from proteomics_mcp.adapters.modifications import bracket_modification_tokens, normalize_peptidoform_to_unimod_style, unresolved_modification_tokens
 from proteomics_mcp.adapters.table_io import read_candidate_table
 from proteomics_mcp.core.html_safety import script_json, to_script_json
@@ -2500,7 +2501,7 @@ def render_summary_html(summary: dict[str, Any], title: str, output_path: str | 
     return html
 
 
-def render_dashboard_bundle_html(summary: dict[str, Any], title: str, output_path: str | Path | None = None) -> str:
+def render_dashboard_bundle_html(summary: dict[str, Any], title: str, output_path: str | Path | None = None, *, embed_plotly: bool = False) -> str:
     # Accept either the bundle shape produced by build_id_dashboard_tool
     # ({"dashboard": ..., "overlap_peptide": ..., "modifications": ..., "file_coverage": ...})
     # or the flat output of summarize-dashboard (which has "overview"/"histograms" at the top level).
@@ -2648,7 +2649,7 @@ def render_dashboard_bundle_html(summary: dict[str, Any], title: str, output_pat
                     method="update",
                     args=[
                         {"visible": visible},
-                        {"title": f"{title_text} ({run_labels.get(group, group) if group != 'all' else 'all'})"},
+                        {"title.text": f"{title_text} ({run_labels.get(group, group) if group != 'all' else 'all'})"},
                     ],
                 )
             )
@@ -2811,7 +2812,7 @@ def render_dashboard_bundle_html(summary: dict[str, Any], title: str, output_pat
                     dict(
                         label=run_labels.get(run, run),
                         method="update",
-                        args=[{"visible": visible}, {"title": f"{metric_title} ({run_labels.get(run, run)})"}],
+                        args=[{"visible": visible}, {"title.text": f"{metric_title} ({run_labels.get(run, run)})"}],
                     )
                 )
             fig = go.Figure(data=traces)
@@ -2885,7 +2886,7 @@ def render_dashboard_bundle_html(summary: dict[str, Any], title: str, output_pat
                 for idx, run in enumerate(available_runs):
                     visible = [False] * len(traces)
                     visible[idx] = True
-                    buttons.append(dict(label=run_labels.get(run, run), method="update", args=[{"visible": visible}, {"title": f"Modification counts ({run_labels.get(run, run)})"}]))
+                    buttons.append(dict(label=run_labels.get(run, run), method="update", args=[{"visible": visible}, {"title.text": f"Modification counts ({run_labels.get(run, run)})"}]))
                 fig = go.Figure(data=traces)
                 fig.update_layout(
                     title=f"Modification counts ({run_labels.get(available_runs[0], available_runs[0])})",
@@ -2942,7 +2943,7 @@ def render_dashboard_bundle_html(summary: dict[str, Any], title: str, output_pat
 <head>
   <meta charset="utf-8" />
   <title>{escape_text(title)}</title>
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  {plotly_script(embed_plotly)}
   <style>
     :root {{
       color-scheme: light;
@@ -3188,7 +3189,7 @@ def render_dashboard_bundle_html(summary: dict[str, Any], title: str, output_pat
     return html
 
 
-def render_prediction_accuracy_html(summary: dict[str, Any], title: str, output_path: str | Path | None = None) -> str:
+def render_prediction_accuracy_html(summary: dict[str, Any], title: str, output_path: str | Path | None = None, *, embed_plotly: bool = False) -> str:
     if go is None:  # pragma: no cover
         raise RuntimeError("Prediction accuracy rendering requires plotly.")
 
@@ -3394,7 +3395,7 @@ def render_prediction_accuracy_html(summary: dict[str, Any], title: str, output_
 <head>
   <meta charset="utf-8" />
   <title>{escape_text(title)}</title>
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  {plotly_script(embed_plotly)}
   <style>
     body {{ margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f6f8fb; color: #172033; }}
     .page {{ padding: 20px 24px 32px; max-width: 1500px; }}
@@ -3487,7 +3488,7 @@ def _plotly_div(fig: Any, div_id: str) -> str:
 """
 
 
-def render_dataset_report_html(aggregation: DatasetAggregation, output_path: str | None = None) -> str:
+def render_dataset_report_html(aggregation: DatasetAggregation, output_path: str | None = None, *, embed_plotly: bool = False) -> str:
     dataset = aggregation.dataset_summary["dataset_metadata"]
     confidence = aggregation.dataset_summary["confidence_summary"]
     spectrum = aggregation.dataset_summary["spectrum_evidence_summary"]
@@ -3531,7 +3532,7 @@ def render_dataset_report_html(aggregation: DatasetAggregation, output_path: str
 <head>
   <meta charset="utf-8" />
   <title>proteomics-mcp dataset report</title>
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  {plotly_script(embed_plotly)}
   <style>
     body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 24px; background: #ffffff; color: #172033; }}
     h1, h2 {{ margin: 0 0 12px; }}

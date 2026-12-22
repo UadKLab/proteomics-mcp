@@ -122,10 +122,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output-path", required=True)
     p.add_argument("--title", default="Summary")
     p = sub.add_parser("render-dashboard-html")
+    p.add_argument("--embed-plotly", action="store_true", help="write plotly.js into the HTML (about 4.8 MB) so it opens offline; default: load it from the CDN")
     p.add_argument("--input-json", required=True)
     p.add_argument("--output-path", required=True)
     p.add_argument("--title", default="Dashboard")
     p = sub.add_parser("build-id-dashboard")
+    p.add_argument("--embed-plotly", action="store_true", help="write plotly.js into the HTML (about 4.8 MB) so it opens offline; default: load it from the CDN")
     p.add_argument("--path", required=True)
     p.add_argument("--spectra-path")
     p.add_argument("--output-prefix", required=True)
@@ -277,6 +279,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--confidence-thresholds-json", help="Optional JSON list of confidence thresholds, e.g. '[0.99,0.9,0.5]'.")
     p.add_argument("--limit", type=int)
     p = sub.add_parser("render-prediction-accuracy-html")
+    p.add_argument("--embed-plotly", action="store_true", help="write plotly.js into the HTML (about 4.8 MB) so it opens offline; default: load it from the CDN")
     p.add_argument("--input-json", required=True)
     p.add_argument("--output-path", required=True)
     p.add_argument("--title", default="Prediction accuracy")
@@ -406,6 +409,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--project-accession")
     p.add_argument("--timeout-seconds", type=float, default=20.0)
     p = sub.add_parser("render-dataset-report")
+    p.add_argument("--embed-plotly", action="store_true", help="write plotly.js into the HTML (about 4.8 MB) so it opens offline; default: load it from the CDN")
     p.add_argument("--scored-path", required=True)
     p.add_argument("--output-path")
     p.add_argument("--sdrf-path")
@@ -429,12 +433,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--project-accession")
     p.add_argument("--timeout-seconds", type=float, default=20.0)
     p = sub.add_parser("render-spectrum-comparison")
+    p.add_argument("--embed-plotly", action="store_true", help="write plotly.js into the HTML (about 4.8 MB) so it opens offline; default: load it from the CDN")
     p.add_argument("--input-json", required=True)
     p.add_argument("--output-path")
     p = sub.add_parser("render-observed-spectrum")
+    p.add_argument("--embed-plotly", action="store_true", help="write plotly.js into the HTML (about 4.8 MB) so it opens offline; default: load it from the CDN")
     p.add_argument("--input-json", required=True)
     p.add_argument("--output-path")
     p = sub.add_parser("render-annotated-observed-spectrum")
+    p.add_argument("--embed-plotly", action="store_true", help="write plotly.js into the HTML (about 4.8 MB) so it opens offline; default: load it from the CDN")
     p.add_argument("--input-json", required=True)
     p.add_argument("--output-path")
     p.add_argument("--peptidoform")
@@ -459,6 +466,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--label-top-n", type=int, help="Optional maximum number of matched-ion labels; omit to label all matches.")
     p.add_argument("--title")
     p = sub.add_parser("render-spectra-batch")
+    p.add_argument("--embed-plotly", action="store_true", help="write plotly.js into the HTML (about 4.8 MB) so it opens offline; default: load it from the CDN")
     group = p.add_mutually_exclusive_group(required=True)
     group.add_argument("--input-json")
     group.add_argument("--input-path")
@@ -549,7 +557,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "render-summary-html":
         print(json.dumps(render_summary_html_tool(_read_json(args.input_json), args.output_path, title=args.title), indent=2))
     elif args.command == "render-dashboard-html":
-        print(json.dumps(render_dashboard_html_tool(_read_json(args.input_json), args.output_path, title=args.title), indent=2))
+        print(json.dumps(render_dashboard_html_tool(_read_json(args.input_json), args.output_path, title=args.title, embed_plotly=args.embed_plotly), indent=2))
     elif args.command == "build-id-dashboard":
         print(
             json.dumps(
@@ -567,6 +575,7 @@ def main(argv: list[str] | None = None) -> None:
                     mz_field=args.mz_field,
                     default_experiment_name=args.default_experiment_name,
                     limit=args.limit,
+                    embed_plotly=args.embed_plotly,
                 ),
                 indent=2,
             )
@@ -792,7 +801,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "render-prediction-accuracy-html":
         print(
             json.dumps(
-                render_prediction_accuracy_html_tool(_read_json(args.input_json), args.output_path, title=args.title),
+                render_prediction_accuracy_html_tool(_read_json(args.input_json), args.output_path, title=args.title, embed_plotly=args.embed_plotly),
                 indent=2,
             )
         )
@@ -980,6 +989,7 @@ def main(argv: list[str] | None = None) -> None:
                     sdrf_path=args.sdrf_path,
                     pride_project_accession=args.project_accession,
                     timeout_seconds=args.timeout_seconds,
+                    embed_plotly=args.embed_plotly,
                 ),
                 indent=2,
             )
@@ -1023,9 +1033,9 @@ def main(argv: list[str] | None = None) -> None:
             )
         )
     elif args.command == "render-spectrum-comparison":
-        print(json.dumps(render_spectrum_comparison_tool(_read_json(args.input_json), args.output_path), indent=2))
+        print(json.dumps(render_spectrum_comparison_tool(_read_json(args.input_json), args.output_path, embed_plotly=args.embed_plotly), indent=2))
     elif args.command == "render-observed-spectrum":
-        print(json.dumps(render_observed_spectrum_tool(_read_json(args.input_json), args.output_path), indent=2))
+        print(json.dumps(render_observed_spectrum_tool(_read_json(args.input_json), args.output_path, embed_plotly=args.embed_plotly), indent=2))
     elif args.command == "render-annotated-observed-spectrum":
         print(
             json.dumps(
@@ -1039,6 +1049,7 @@ def main(argv: list[str] | None = None) -> None:
                     max_isotope=args.max_isotope,
                     max_ion_charge=args.max_ion_charge,
                     neutral_losses=args.neutral_losses,
+                    embed_plotly=args.embed_plotly,
                 ),
                 indent=2,
             )
@@ -1085,6 +1096,7 @@ def main(argv: list[str] | None = None) -> None:
                     max_workers=args.max_workers,
                     validate_only=args.validate_only,
                     status_path=args.status_path,
+                    embed_plotly=args.embed_plotly,
                 ),
                 indent=2,
             )
