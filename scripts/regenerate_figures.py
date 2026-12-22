@@ -750,6 +750,14 @@ def deposited_column_order(new: Any, deposited: Path) -> tuple[Any, dict[str, li
     return new[kept + added], {"removed": [c for c in old_columns if c not in new.columns], "added": added}
 
 
+def figure4_subset(table: Any, seed: int | None) -> Any:
+    """The Figure 4 PSMs: the first 100 rows (the deposited subset), or with a seed 100 rows drawn at random and kept in
+    source-file order (#205), since the first rows of a table sorted by the engine are not a representative sample."""
+    if seed is None:
+        return table.head(FIGURE4_SUBSET_ROWS)
+    return table.sample(n=FIGURE4_SUBSET_ROWS, random_state=seed).sort_index()
+
+
 def figure4(supplement: Path, args: argparse.Namespace, work: Path, panels: Path, browser: Browser | None, deposit: Path) -> dict[str, Any]:
     """Figure 4 from the first 100 PSMs in the deposited FragPipe PSM table, retained in source-file order (#42, #47),
     and their PRIDE spectra by USI, with the tables and interactive files of the deposit. The spectra go through one
@@ -777,10 +785,16 @@ def figure4(supplement: Path, args: argparse.Namespace, work: Path, panels: Path
     ]}
     source = supplement / "processed/arabidopsis/fragpipe_psm.tsv"
     table = pd.read_csv(source, sep="\t", low_memory=False)
-    subset = table.head(FIGURE4_SUBSET_ROWS)
+    seeded = args.figure4_seed is not None
+    subset = figure4_subset(table, args.figure4_seed)
+    if seeded:
+        status["notes"][0] = (f"PSMs: {FIGURE4_SUBSET_ROWS} PSMs drawn at random (seed {args.figure4_seed}) from the "
+                              f"{len(table):,} PSMs of the deposited FragPipe PSM table, kept in source-file order (#205); "
+                              "not the deposited subset (the first 100)")
+        status["subset"] = {"seed": args.figure4_seed, "rows": subset.index.tolist()}
     deposited = pd.read_csv(supplement / "processed/arabidopsis/supplementary_scored_psms.csv", usecols=["candidate_id", "scan_number"])
     scans = [(int(s.split(".")[-2]), int(c)) for s, c in zip(subset["Spectrum"], subset["Charge"])]
-    if [s for s, _ in scans] != deposited["scan_number"].astype(int).tolist():
+    if not seeded and [s for s, _ in scans] != deposited["scan_number"].astype(int).tolist():
         raise SystemExit("the first 100 FragPipe PSMs are not the deposited Figure 4 subset")
     work4 = work / "figure4"
     work4.mkdir(parents=True, exist_ok=True)
@@ -850,7 +864,7 @@ def figure4(supplement: Path, args: argparse.Namespace, work: Path, panels: Path
     render_peptide_table_tool(output_path=str(targets["peptide_table_html"]), **table_options)
 
     checks = {
-        "the spectra are the recorded ones (FIGURE4_MGF_SHA256)": status["spectra"]["mgf_sha256"] == FIGURE4_MGF_SHA256,
+        "the spectra are the recorded ones (FIGURE4_MGF_SHA256)": seeded or status["spectra"]["mgf_sha256"] == FIGURE4_MGF_SHA256,
         "100 PSMs scored": status["batch"]["rows_with_spectral_angle"] == FIGURE4_SUBSET_ROWS == len(enriched),
         "every PSM joined to its spectrum (#146, PR #158)": join.get("matched_rows") == FIGURE4_SUBSET_ROWS and not join.get("unmatched_rows"),
         "every PSM has the PRIDE retention time (#135, PR #156)": status["batch"]["rows_with_rt"] == FIGURE4_SUBSET_ROWS,
@@ -1190,6 +1204,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--browser-channel", default="chrome", help="Playwright browser: chrome (local Google Chrome) or chromium")
     parser.add_argument("--skip-figure4", action="store_true", help="do not fetch PRIDE spectra or build Figure 4")
     parser.add_argument("--figure4-mgf", type=Path, help="build Figure 4 from this MGF (the deposit's figure4_usi_spectra.mgf) instead of PRIDE")
+    parser.add_argument("--figure4-seed", type=int, help="build Figure 4 from 100 PSMs drawn at random with this seed (kept in source-file order) "
+                        "instead of the first 100 (#205); the checks against the deposited subset do not apply")
     parser.add_argument("--usi-timeout", type=float, default=120.0, help="seconds per PRIDE USI request")
     parser.add_argument("--usi-retries", type=int, default=4)
     parser.add_argument("--no-verify", action="store_true", help="assemble even if the expected 0.2.0 values differ")
@@ -1199,6 +1215,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--figure2-metrics-only", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--in-figure-environment", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.figure4_seed is not None and args.figure4_mgf:
+        parser.error("--figure4-mgf holds the spectra of the deposited (first 100) subset; it cannot be combined with --figure4-seed")
     if not args.out and not args.figure2_metrics_only:
         parser.error("--out is required")
     return args

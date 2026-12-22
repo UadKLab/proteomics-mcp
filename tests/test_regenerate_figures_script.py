@@ -291,3 +291,16 @@ def test_examples_observed_spectra_must_equal_the_deposited_ones(script, tmp_pat
     monkeypatch.setattr(script, "EXAMPLE_SETS", {folder: {"adapter": "instanovo", "table": "unused.csv"}})
     with pytest.raises(SystemExit, match="observed spectrum in examples/ differs"):
         script.regenerate_examples(tmp_path / "supplement", tmp_path / "deposit", {})
+
+
+def test_figure4_seeded_subset(script):
+    """--figure4-seed draws 100 rows at random, reproducibly, in source-file order (#205); without it, the first 100."""
+    import pandas as pd
+
+    table = pd.DataFrame({"row": range(5000)})
+    assert script.figure4_subset(table, None)["row"].tolist() == list(range(100))
+    a, b = script.figure4_subset(table, 205), script.figure4_subset(table, 205)
+    assert a["row"].tolist() == b["row"].tolist() == sorted(a["row"].tolist())
+    assert len(a) == 100 and a["row"].max() > 1000
+    with pytest.raises(SystemExit):
+        script.parse_args(["--out", "x", "--cache-dir", "c", "--figure4-seed", "1", "--figure4-mgf", "m.mgf"])
