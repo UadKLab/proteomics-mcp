@@ -14,7 +14,7 @@ This keeps table exploration responsive and makes expensive scoring explicit. Ba
 The project uses Python 3.11+ and `uv`.
 
 ```bash
-uv sync
+uv sync --extra dev   # pytest is in the dev extra; a plain `uv sync` does not install it
 uv run pytest -q
 ```
 
@@ -247,6 +247,7 @@ The direct `score_candidates` path is suitable for smaller selected sets.
 ## Validation
 
 ```bash
+uv sync --extra dev
 uv run pytest -q
 uv run proteomics-mcp --help
 ```
