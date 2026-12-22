@@ -571,9 +571,9 @@ if MCPServer is not None:
         )
 
     @mcp.tool()
-    def render_prediction_accuracy_html(summary: dict[str, Any], output_path: str, title: str = "Prediction accuracy") -> dict[str, Any]:
-        """Render a prediction-accuracy summary payload as standalone HTML."""
-        return render_prediction_accuracy_html_tool(summary, output_path=_resolve(output_path), title=title)
+    def render_prediction_accuracy_html(summary: dict[str, Any], output_path: str, title: str = "Prediction accuracy", embed_plotly: bool = False) -> dict[str, Any]:
+        """Render a prediction-accuracy summary payload as standalone HTML. embed_plotly writes plotly.js into the page (about 4.8 MB) so it opens offline; by default it loads from the CDN."""
+        return render_prediction_accuracy_html_tool(summary, output_path=_resolve(output_path), title=title, embed_plotly=embed_plotly)
 
     @mcp.tool()
     def summarize_quant_quality(
@@ -683,9 +683,9 @@ if MCPServer is not None:
         return render_summary_html_tool(summary, output_path=_resolve(output_path), title=title)
 
     @mcp.tool()
-    def render_dashboard_html(summary: dict[str, Any], output_path: str, title: str = "Dashboard") -> dict[str, Any]:
-        """Render a dashboard summary bundle as standalone interactive HTML."""
-        return render_dashboard_html_tool(summary, output_path=_resolve(output_path), title=title)
+    def render_dashboard_html(summary: dict[str, Any], output_path: str, title: str = "Dashboard", embed_plotly: bool = False) -> dict[str, Any]:
+        """Render a dashboard summary bundle as standalone interactive HTML. embed_plotly writes plotly.js into the page (about 4.8 MB) so it opens offline; by default it loads from the CDN."""
+        return render_dashboard_html_tool(summary, output_path=_resolve(output_path), title=title, embed_plotly=embed_plotly)
 
     @mcp.tool()
     def build_id_dashboard(
@@ -702,12 +702,13 @@ if MCPServer is not None:
         mz_field: str = "precursor_mz",
         default_experiment_name: str | None = None,
         limit: int | None = None,
+        embed_plotly: bool = False,
     ) -> dict[str, Any]:
         """Build a full HTML dashboard bundle from a normalized ID table, with optional spectra metadata and scored enrichment.
 
         With spectra_path, candidates are joined to spectra by run and scan number; metadata_join in the result counts the
         matches and the unmatched rows by reason. rt_source_field names the spectra table's retention-time column
-        (default: rt, retention_time, retention_time_seconds or RT, whichever it has), in rt_unit ("seconds" or "minutes")."""
+        (default: rt, retention_time, retention_time_seconds or RT, whichever it has), in rt_unit ("seconds" or "minutes"). embed_plotly writes plotly.js into the page (about 4.8 MB) so it opens offline; by default it loads from the CDN."""
         return build_id_dashboard_tool(
             path=path,
             spectra_path=spectra_path,
@@ -722,6 +723,7 @@ if MCPServer is not None:
             mz_field=mz_field,
             default_experiment_name=default_experiment_name,
             limit=limit,
+            embed_plotly=embed_plotly,
         )
 
     @mcp.tool()
@@ -1063,14 +1065,16 @@ if MCPServer is not None:
         sdrf_path: str | None = None,
         pride_project_accession: str | None = None,
         timeout_seconds: float = 20.0,
+        embed_plotly: bool = False,
     ) -> dict[str, Any]:
-        """Render a scored dataset aggregation as standalone HTML."""
+        """Render a scored dataset aggregation as standalone HTML. embed_plotly writes plotly.js into the page (about 4.8 MB) so it opens offline; by default it loads from the CDN."""
         return render_dataset_report_tool(
             scored_path=scored_path,
             output_path=_resolve(output_path),
             sdrf_path=sdrf_path,
             pride_project_accession=pride_project_accession,
             timeout_seconds=timeout_seconds,
+            embed_plotly=embed_plotly,
         )
 
     @mcp.tool()
@@ -1123,14 +1127,14 @@ if MCPServer is not None:
         )
 
     @mcp.tool()
-    def render_spectrum_comparison(payload: dict[str, Any], output_path: str | None = None) -> dict[str, Any]:
-        """Render the mirror plot view with observed and predicted spectra plus spectrum-level metrics."""
-        return render_spectrum_comparison_tool(payload, _resolve(output_path))
+    def render_spectrum_comparison(payload: dict[str, Any], output_path: str | None = None, embed_plotly: bool = False) -> dict[str, Any]:
+        """Render the mirror plot view with observed and predicted spectra plus spectrum-level metrics. embed_plotly writes plotly.js into the page (about 4.8 MB) so it opens offline; by default it loads from the CDN."""
+        return render_spectrum_comparison_tool(payload, _resolve(output_path), embed_plotly=embed_plotly)
 
     @mcp.tool()
-    def render_observed_spectrum(payload_or_observed: dict[str, Any], output_path: str | None = None) -> dict[str, Any]:
-        """Render the observed-only spectrum view without annotations or a predicted mirror spectrum."""
-        return render_observed_spectrum_tool(payload_or_observed, _resolve(output_path))
+    def render_observed_spectrum(payload_or_observed: dict[str, Any], output_path: str | None = None, embed_plotly: bool = False) -> dict[str, Any]:
+        """Render the observed-only spectrum view without annotations or a predicted mirror spectrum. embed_plotly writes plotly.js into the page (about 4.8 MB) so it opens offline; by default it loads from the CDN."""
+        return render_observed_spectrum_tool(payload_or_observed, _resolve(output_path), embed_plotly=embed_plotly)
 
     @mcp.tool()
     def render_annotated_observed_spectrum(
@@ -1143,8 +1147,9 @@ if MCPServer is not None:
         max_isotope: int = 2,
         max_ion_charge: int | None = None,
         neutral_losses: bool = False,
+        embed_plotly: bool = False,
     ) -> dict[str, Any]:
-        """Render the observed-only annotated spectrum view using the internal ion-series annotator."""
+        """Render the observed-only annotated spectrum view using the internal ion-series annotator. embed_plotly writes plotly.js into the page (about 4.8 MB) so it opens offline; by default it loads from the CDN."""
         return render_annotated_observed_spectrum_tool(
             payload_or_observed,
             _resolve(output_path),
@@ -1155,6 +1160,7 @@ if MCPServer is not None:
             max_isotope=max_isotope,
             max_ion_charge=max_ion_charge,
             neutral_losses=neutral_losses,
+            embed_plotly=embed_plotly,
         )
 
     @mcp.tool()
@@ -1199,11 +1205,12 @@ if MCPServer is not None:
         max_workers: int | None = None,
         validate_only: bool = False,
         status_path: str | None = None,
+        embed_plotly: bool = False,
     ) -> dict[str, Any]:
         """Render many spectrum HTML artifacts at once from inline items or a file-backed batch manifest.
 
         input_path may be JSON (a list of items, or {"items": [...], "views": [...]}), JSON Lines
-        (.jsonl or .ndjson, one item per line), or either of them gzip-compressed (.gz).
+        (.jsonl or .ndjson, one item per line), or either of them gzip-compressed (.gz). embed_plotly writes plotly.js into the page (about 4.8 MB) so it opens offline; by default it loads from the CDN.
         """
         return render_spectra_batch_tool(
             items=items,
@@ -1213,6 +1220,7 @@ if MCPServer is not None:
             max_workers=max_workers,
             validate_only=validate_only,
             status_path=_resolve(status_path),
+            embed_plotly=embed_plotly,
         )
 
     @mcp.resource("method://metric_profile_v2")

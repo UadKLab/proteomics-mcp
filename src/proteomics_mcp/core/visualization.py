@@ -16,6 +16,7 @@ from proteomics_mcp.core.annotation import (
     parse_peptidoform,
 )
 from proteomics_mcp.core.html_safety import to_script_json
+from proteomics_mcp.core.plotly_js import plotly_script
 from proteomics_mcp.core.scoring import precursor_mass_errors
 from proteomics_mcp.models.schemas import ObservedSpectrum, PredictedSpectrum, SpectrumMetricResult, model_dump
 
@@ -151,7 +152,7 @@ def _ion_ladder_toggle_script() -> str:
     """.strip()
 
 
-def render_spectrum_comparison_html(payload: dict[str, Any], output_path: str | Path | None = None) -> str:
+def render_spectrum_comparison_html(payload: dict[str, Any], output_path: str | Path | None = None, *, embed_plotly: bool = False) -> str:
     """Render an interactive mirror plot (data embedded; Plotly loaded from a CDN) with image download enabled."""
     observed = payload["observed"]
     predicted = payload["predicted"]
@@ -587,7 +588,7 @@ def render_spectrum_comparison_html(payload: dict[str, Any], output_path: str | 
 <html>
 <head>
   <meta charset="utf-8" />
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  {plotly_script(embed_plotly)}
   <title>Spectrum comparison</title>
   <style>
     body {{ margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #27313f; background: #FFFFFF; }}
@@ -694,10 +695,10 @@ def render_spectrum_comparison_html(payload: dict[str, Any], output_path: str | 
     applyTraceTheme(currentTheme);
     document.body.classList.toggle('dark', currentTheme === 'dark');
     const layout = {{
-      title: 'Observed vs predicted spectrum',
-      xaxis: {{title: 'm/z', zeroline: false, showgrid: false}},
+      title: {{text: 'Observed vs predicted spectrum'}},
+      xaxis: {{title: {{text: 'm/z'}}, zeroline: false, showgrid: false}},
       yaxis: {{
-        title: 'Relative intensity; observed positive, predicted mirrored below zero',
+        title: {{text: 'Relative intensity; observed positive, predicted mirrored below zero'}},
         exponentformat: 'e',
         tickformat: '.2f',
         separatethousands: false,
@@ -1076,12 +1077,13 @@ def _basic_plot_html(
     metrics_panel: str = "",
     controls_html: str | None = None,
     extra_script: str = "",
+    embed_plotly: bool = False,
 ) -> str:
     html = f"""<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  {plotly_script(embed_plotly)}
   <title>{html_lib.escape(layout_title)}</title>
   <style>
     body {{ margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #27313f; background: #FFFFFF; }}
@@ -1163,9 +1165,9 @@ def _basic_plot_html(
     }}
     applyLabelTheme();
     const layout = {{
-      title: {to_script_json(layout_title)},
-      xaxis: {{title: 'm/z', zeroline: false, showgrid: false}},
-      yaxis: {{title: {to_script_json(yaxis_title)}, tickformat: '.2f', showgrid: false, zeroline: true, zerolinecolor: theme().zero, zerolinewidth: 1}},
+      title: {{text: {to_script_json(layout_title)}}},
+      xaxis: {{title: {{text: 'm/z'}}, zeroline: false, showgrid: false}},
+      yaxis: {{title: {{text: {to_script_json(yaxis_title)}}}, tickformat: '.2f', showgrid: false, zeroline: true, zerolinecolor: theme().zero, zerolinewidth: 1}},
       legend: {{orientation: 'h', y: -0.38}},
       margin: {{l: 80, r: 30, t: 60, b: 210}},
       plot_bgcolor: theme().plot,
@@ -1273,7 +1275,7 @@ def observed_spectrum_metrics(observed: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def render_observed_spectrum_html(payload_or_observed: dict[str, Any], output_path: str | Path | None = None) -> str:
+def render_observed_spectrum_html(payload_or_observed: dict[str, Any], output_path: str | Path | None = None, *, embed_plotly: bool = False) -> str:
     """Render an observed-spectrum-only QC view with metrics derivable from the MS2 spectrum itself."""
     observed = payload_or_observed.get("observed", payload_or_observed)
     metrics_payload = payload_or_observed.get("metrics") or {}
@@ -1336,6 +1338,7 @@ def render_observed_spectrum_html(payload_or_observed: dict[str, Any], output_pa
         payload=payload,
         output_path=output_path,
         metrics_panel=metrics_panel,
+        embed_plotly=embed_plotly,
     )
 
 
@@ -1365,6 +1368,7 @@ def render_annotated_observed_spectrum_html(
     max_isotope: int = 2,
     max_ion_charge: int | None = None,
     neutral_losses: bool = False,
+    embed_plotly: bool = False,
 ) -> str:
     """Render an observed-spectrum-only annotation view using the internal terminal-ion annotator."""
     observed = payload_or_observed.get("observed", payload_or_observed)
@@ -1584,6 +1588,7 @@ def render_annotated_observed_spectrum_html(
         metrics_panel=metrics_panel,
         controls_html=_ion_ladder_controls_markup(sorted(ion for ion in groups if ion not in {"b", "y"}), ion_colors) + _plot_controls_markup("fragment-sequence-toggle"),
         extra_script=_sequence_toggle_script("fragment-sequence-toggle") + _ion_ladder_toggle_script(),
+        embed_plotly=embed_plotly,
     )
 
 

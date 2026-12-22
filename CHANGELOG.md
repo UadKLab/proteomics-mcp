@@ -20,6 +20,7 @@ All notable changes to proteomics-mcp are listed here. The format follows [Keep 
   - **The 0.2.0 output:** pass `tolerance=0.05`, `tolerance_unit=Da` and `ion_types=by`.
   - **Scores do not change:** `score_spectrum` and `score_candidates` keep their own `tolerance` (0.05 Da) and annotation settings.
 - **`summarize-score-metrics` on the CLI** ([#235](https://github.com/UadKLab/proteomics-mcp/issues/235)): `summarize_score_metrics` was the one MCP tool without a CLI command. `proteomics-mcp summarize-score-metrics --score-json result.json` prints the same grouped summary. A test now keeps every MCP tool on the CLI and in the extension manifest, and the tool count in `docs/clients.md` right (it said 51; there are 54 with `list_pride_files`).
+- **`embed_plotly`: HTML that opens offline** ([#237](https://github.com/UadKLab/proteomics-mcp/issues/237)): the eight tools that write Plotly HTML (`render_spectrum_comparison`, `render_annotated_observed_spectrum`, `render_observed_spectrum`, `render_spectra_batch`, `render_dashboard_html`, `build_id_dashboard`, `render_dataset_report`, `render_prediction_accuracy_html`) take `embed_plotly` (CLI `--embed-plotly`), which writes the plotly.js bundled with the installed `plotly` package into the page (about 4.8 MB), so it opens without a network request and keeps working if the CDN changes. The default is unchanged: plotly.js 2.35.2 from the CDN. Titles are now given as `{text: ...}`, which plotly.js 2 and 3 both read (plotly.js 3 ignores a title given as a string).
 
 ### Fixed
 
