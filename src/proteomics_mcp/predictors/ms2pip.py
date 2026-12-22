@@ -7,6 +7,7 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 from proteomics_mcp.core.ion_annotation import parse_ion_annotation, parse_ms2pip_ion_type
+from proteomics_mcp.errors import PredictionError
 from proteomics_mcp.models.schemas import PredictedFragment, PredictedSpectrum
 from proteomics_mcp.openmp import without_pyopenms
 from proteomics_mcp.predictors import unimod_threads
@@ -63,7 +64,7 @@ def _predicted_spectrum_from_result(
         max_fragment_charge = max(1, precursor_charge - 1)
     resolved_model = _resolve_ms2pip_model(model, precursor_charge, max_fragment_charge)
     if result.theoretical_mz is None or result.predicted_intensity is None:
-        raise RuntimeError(f"MS2PIP returned no fragment prediction for {peptidoform}/{precursor_charge}.")
+        raise PredictionError("MS2PIP", peptidoform, precursor_charge, "MS2PIP returned no fragment prediction for it.")
     fragments: list[PredictedFragment] = []
     for ion_type in sorted(result.theoretical_mz.keys()):
         mzs = result.theoretical_mz[ion_type]
@@ -129,7 +130,11 @@ def _predict_fragments_ms2pip_cached(
     unimod_threads.install()  # modifications resolve in any worker thread (#209)
     requested_max_fragment_charge = max_fragment_charge
     resolved_model = _resolve_ms2pip_model(model, precursor_charge, max_fragment_charge)
-    result = predict_single(f"{peptidoform}/{precursor_charge}", model=resolved_model)
+    _check_ms2pip_input(peptidoform, precursor_charge)
+    try:
+        result = predict_single(f"{peptidoform}/{precursor_charge}", model=resolved_model)
+    except Exception as exc:
+        raise _as_prediction_error(exc, peptidoform, precursor_charge) or exc
     return _predicted_spectrum_from_result(
         result,
         peptidoform,
@@ -148,6 +153,26 @@ def predict_fragments_ms2pip(
 ) -> PredictedSpectrum:
     """Predict one fragment spectrum with local MS2PIP and a bounded process cache."""
     return deepcopy(_predict_fragments_ms2pip_cached(peptidoform, precursor_charge, model, max_fragment_charge))
+
+
+MS2PIP_MAX_LENGTH = 100  # MS2PIP skips longer peptides ("too long (120 residues, maximum 100)") and returns nothing
+
+
+def _check_ms2pip_input(peptidoform: str, precursor_charge: int) -> None:
+    """Refuse, with the reason, a peptide MS2PIP would skip without saying why (#197)."""
+    from proteomics_mcp.core.annotation import parse_peptidoform
+
+    length = len(parse_peptidoform(peptidoform).residues)
+    if length > MS2PIP_MAX_LENGTH:
+        raise PredictionError("MS2PIP", peptidoform, precursor_charge, f"{length} residues; MS2PIP takes at most {MS2PIP_MAX_LENGTH}.")
+
+
+def _as_prediction_error(exc: BaseException, peptidoform: str, precursor_charge: int) -> PredictionError | None:
+    """psm_utils' parse error as a PredictionError naming the input (#197); None for anything else."""
+    if type(exc).__name__ == "PeptidoformException":
+        return PredictionError("MS2PIP", peptidoform, precursor_charge,
+                               "not a peptidoform psm_utils can parse (ProForma: one-letter residues, modifications in square brackets).")
+    return None
 
 
 def predict_fragments_ms2pip_batch(
@@ -175,17 +200,19 @@ def predict_fragments_ms2pip_batch(
 
     grouped: dict[str, list[tuple[int, str, int]]] = {}
     for index, (peptidoform, precursor_charge) in enumerate(requests):
+        _check_ms2pip_input(peptidoform, precursor_charge)
         resolved_model = _resolve_ms2pip_model(model, precursor_charge, max_fragment_charge)
         grouped.setdefault(resolved_model, []).append((index, peptidoform, precursor_charge))
 
     predictions: list[PredictedSpectrum | None] = [None] * len(requests)
     for resolved_model, entries in grouped.items():
-        psms = PSMList(
-            psm_list=[
-                PSM(peptidoform=Peptidoform(f"{peptidoform}/{precursor_charge}"), spectrum_id=str(index))
-                for index, peptidoform, precursor_charge in entries
-            ]
-        )
+        psm_list = []
+        for index, peptidoform, precursor_charge in entries:
+            try:
+                psm_list.append(PSM(peptidoform=Peptidoform(f"{peptidoform}/{precursor_charge}"), spectrum_id=str(index)))
+            except Exception as exc:
+                raise _as_prediction_error(exc, peptidoform, precursor_charge) or exc
+        psms = PSMList(psm_list=psm_list)
         results = predict_batch(psms, model=resolved_model, processes=processes)
         if len(results) != len(entries):
             raise RuntimeError(f"MS2PIP returned {len(results)} results for {len(entries)} requests.")
