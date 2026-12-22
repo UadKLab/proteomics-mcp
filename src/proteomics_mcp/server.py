@@ -89,6 +89,7 @@ from proteomics_mcp.tools.workflows import (
     render_spectra_batch_tool,
     render_spectrum_comparison_tool,
     retrieve_pride_sdrf_tool,
+    list_pride_files_tool,
     retrieve_usi_spectrum_tool,
     score_candidates_tool,
     score_spectrum_tool,
@@ -131,6 +132,7 @@ if MCPServer is not None:
         "inspect_scored_batch",
         "inspect_scored_batch_status",
         "load_sdrf",
+        "list_pride_files",
         "annotate_observed_spectrum",
         "summarize_score_metrics",
         "list_dataset_groups",
@@ -187,6 +189,7 @@ if MCPServer is not None:
                         "describe_predictor_model",
                         "retrieve_usi_spectrum",
                         "retrieve_pride_sdrf",
+                        "list_pride_files",
                     },
                 )
                 return super(AnnotatedMCPServer, self).tool(
@@ -809,6 +812,22 @@ if MCPServer is not None:
     def retrieve_pride_sdrf(project_accession: str, timeout_seconds: float = 20.0) -> dict[str, Any]:
         """Retrieve and summarize the SDRF metadata for one PRIDE project accession."""
         return retrieve_pride_sdrf_tool(project_accession, timeout_seconds)
+
+    @mcp.tool()
+    def list_pride_files(
+        project_accession: str,
+        category: str | None = None,
+        name_pattern: str | None = None,
+        limit: int | None = 200,
+        timeout_seconds: float = 20.0,
+    ) -> dict[str, Any]:
+        """List the files of a PRIDE project: name, category (RAW, PEAK, SEARCH, RESULT, FASTA, OTHER), size and download URL.
+
+        Use it to find run names for USIs and tables to download. Filter by category or by a file-name pattern such as
+        "*.raw"; limit caps the files returned (default 200, 0 for all), while the totals count every file. It lists
+        files only and downloads nothing.
+        """
+        return list_pride_files_tool(project_accession, category, name_pattern, limit, timeout_seconds)
 
     @mcp.tool()
     def mzml_to_feather(mzml_path: str, output_path: str, ms_level: int = 2) -> dict[str, Any]:
