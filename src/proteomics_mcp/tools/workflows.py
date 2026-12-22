@@ -72,6 +72,7 @@ from proteomics_mcp.core.runs import SPECTRA_RUN_COLUMNS, candidate_run, run_nam
 from proteomics_mcp.core.acquisition import normalized_collision_energy
 from proteomics_mcp.core.spectrum_loader import (
     bruker_d_to_feather,
+    SpectrumTableIndex,
     load_spectrum_from_table,
     mgf_to_feather,
     mzml_to_feather,
@@ -1734,6 +1735,7 @@ def score_from_prediction_batch_tool(
         },
     )
 
+    spectra_index: SpectrumTableIndex | None = None
     for index, row in prediction_map.iterrows():
         candidate_id = str(row["candidate_id"])
         prediction_id = str(row["prediction_id"])
@@ -1753,8 +1755,9 @@ def score_from_prediction_batch_tool(
             predicted = predicted_lookup.get(prediction_id)
             if predicted is None:
                 raise KeyError(f"Prediction '{prediction_id}' not found in batch artifacts.")
-            observed = load_spectrum_from_table(
-                spectra_path,
+            if spectra_index is None:  # read the spectrum table once per batch, not once per row (#241)
+                spectra_index = SpectrumTableIndex(spectra_path)
+            observed = spectra_index.lookup(
                 scan_number=candidate.scan_number,
                 spectrum_id=candidate.spectrum_id,
                 experiment_name=candidate_run(candidate.experiment_name, candidate.spectrum_id),
@@ -2360,13 +2363,15 @@ def score_candidates_tool(
                 "requested_model": config.predictor_model,
             },
         )
+    spectra_index: SpectrumTableIndex | None = None
     for index, candidate in enumerate(candidates):
         try:
             if candidate.usi:
                 observed = retrieve_spectrum_from_usi(candidate.usi, backend=config.usi_backend)
             elif spectra_path:
-                observed = load_spectrum_from_table(
-                    spectra_path,
+                if spectra_index is None:  # read the spectrum table once per call, not once per candidate (#86)
+                    spectra_index = SpectrumTableIndex(spectra_path)
+                observed = spectra_index.lookup(
                     scan_number=candidate.scan_number,
                     spectrum_id=candidate.spectrum_id,
                     experiment_name=candidate_run(candidate.experiment_name, candidate.spectrum_id),
