@@ -55,6 +55,7 @@ from proteomics_mcp.tools.workflows import (
     render_spectra_batch_tool,
     render_spectrum_comparison_tool,
     retrieve_pride_sdrf_tool,
+    list_pride_files_tool,
     retrieve_usi_spectrum_tool,
     score_candidates_tool,
     score_spectrum_tool,
@@ -322,6 +323,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--path", required=True)
     p = sub.add_parser("retrieve-pride-sdrf")
     p.add_argument("--project-accession", required=True)
+    p.add_argument("--timeout-seconds", type=float, default=20.0)
+    p = sub.add_parser("list-pride-files", help="list the files of a PRIDE project (name, category, size, download URL)")
+    p.add_argument("--project-accession", required=True)
+    p.add_argument("--category", help="PRIDE file category, e.g. RAW, PEAK, SEARCH, RESULT, FASTA, OTHER")
+    p.add_argument("--name-pattern", help='shell-style pattern on the file name, e.g. "*.raw"')
+    p.add_argument("--limit", type=int, default=200, help="most files returned (default 200; 0 for all)")
     p.add_argument("--timeout-seconds", type=float, default=20.0)
     p = sub.add_parser("mzml-to-feather")
     p.add_argument("--mzml-path", required=True)
@@ -880,6 +887,9 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(load_sdrf_tool(args.path), indent=2))
     elif args.command == "retrieve-pride-sdrf":
         print(json.dumps(retrieve_pride_sdrf_tool(args.project_accession, args.timeout_seconds), indent=2))
+    elif args.command == "list-pride-files":
+        print(json.dumps(list_pride_files_tool(args.project_accession, args.category, args.name_pattern, args.limit,
+                                               args.timeout_seconds), indent=2))
     elif args.command == "mzml-to-feather":
         print(json.dumps(mzml_to_feather_tool(args.mzml_path, args.output_path, args.ms_level), indent=2))
     elif args.command == "thermo-raw-to-mzml":

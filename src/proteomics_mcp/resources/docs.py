@@ -160,6 +160,8 @@ Supported annotation ion families include a, a+1, b, c, d, d-alt, x, y, z, z-dot
 The MCP exposes:
 - load_sdrf: parse a local SDRF-Proteomics TSV and return grouped sample/run metadata
 - retrieve_pride_sdrf: retrieve an SDRF file from a PRIDE project accession through the PRIDE Archive API and summarize it
+- list_pride_files: list the files of a PRIDE project (name, category, size, download URL), to find run names for USIs
+  and tables to download; it downloads nothing
 
 The returned summary includes:
 - data-file columns and factor columns
