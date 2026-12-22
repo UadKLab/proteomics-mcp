@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from pathlib import Path
@@ -47,7 +48,10 @@ def ms2pip_runtime():
     xgboost raises XGBoostError (not ImportError) when libomp.dylib is missing.
     Any other import failure is re-raised so real breakage is not hidden.
     """
-    from proteomics_mcp.openmp import without_pyopenms
+    try:
+        from proteomics_mcp.openmp import without_pyopenms
+    except ImportError:  # a release before #195 (the e2e job tests the one on PyPI): no such helper (#226)
+        without_pyopenms = contextlib.nullcontext
 
     try:
         with without_pyopenms():  # as the package imports it: no pyOpenMS, so one OpenMP runtime (#195)
