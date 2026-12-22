@@ -13,10 +13,11 @@ Inputs are the complete deposited PSM tables of the manuscript's Zenodo suppleme
 converted from the RAW files in PRIDE with ThermoRawFileParser. Sets are seeded random samples of table rows, written in
 the engine's own format, so loading parses real files:
 
-    10^4       random rows of one table (Arabidopsis, FragPipe)
-    52,530     the largest table, complete (Arabidopsis, FragPipe)
-    10^5       POOLED: random rows of the four tables together (129,320 PSMs with scan numbers), without replacement
-    10^6       POOLED, RESAMPLED: random rows of the four tables, with replacement (each PSM about 7.7 times)
+    1e4        10^4 random rows of one table (Arabidopsis, FragPipe)
+    <table>    each complete table: S. brodae/PD 9,068, ProteomeTools/MaxQuant 22,782, HeLa/InstaNovo 46,409,
+               Arabidopsis/FragPipe 52,530
+    pooled     POOLED: the four complete tables together, 130,789 rows
+    1e6        POOLED, RESAMPLED: 10^6 random rows of the four tables, with replacement (each row about 7.6 times)
 
 A pooled set runs as one batch per table (they have different engines and spectra); its time is the sum over the
 batches and its peak memory the largest batch's. Koina (Prosit 2020 HCD) is measured once at 10^4, separately: it
@@ -61,7 +62,9 @@ DATASETS: dict[str, dict[str, Any]] = {
                    "sep": None, "pride": "PXD044934", "raw": "20230608_EV_EVO_KK_FAIMS_2CV_Endurance_30SPD_1475_Sbrodae.raw"},
 }
 SINGLE = "arabidopsis_fragpipe"
-DEFAULT_SETS = "1e4:3,full:3,1e5:3,1e6:1"
+# 10^4 random rows of one table; each complete table; the four tables pooled; 10^6 resampled from the pool
+DEFAULT_SETS = "1e4:3,sbrodae_pd:3,proteometools_maxquant:3,hela_instanovo:3,arabidopsis_fragpipe:3,pooled:3,1e6:1"
+SET_ORDER = ["1e4", "sbrodae_pd", "proteometools_maxquant", "hela_instanovo", "arabidopsis_fragpipe", "full", "pooled", "1e5", "1e6"]
 KOINA_MODEL = "Prosit_2020_intensity_HCD"
 
 
@@ -81,7 +84,9 @@ def run_step(step: str, spec: dict[str, Any]) -> dict[str, Any]:
         return {}
     if step == "load":
         frame = workflows._load_candidate_frame(spec["table"], spec["adapter"], **spec.get("options", {}))
-        return {"rows": int(len(frame))}
+        peptides = frame["peptidoform"].astype(str)
+        return {"rows": int(len(frame)), "unique_peptidoforms": int(peptides.nunique()),
+                "unique_peptidoform_charges": int((peptides + "/" + frame["precursor_charge"].astype(str)).nunique())}
     if step == "predict":
         result = workflows.build_prediction_batch_tool(path=spec["table"], output_prefix=spec["prefix"], spectra_path=spec["spectra"],
                                                        adapter=spec["adapter"], predictor_backend=spec["backend"],
@@ -155,9 +160,15 @@ def build_sets(tables: dict[str, Any], wanted: list[str], seed: int, folder: Pat
     pool = pd.concat([pd.DataFrame({"dataset": name, "row": range(len(frame))}) for name, frame in tables.items()], ignore_index=True)
     sets = []
     for key in wanted:
-        if key == "full":
+        if key in tables:
+            rows = {key: np.arange(len(tables[key]))}
+            label, kind = f"{DATASETS[key]['title']}, complete table", "real"
+        elif key == "full":
             rows = {SINGLE: np.arange(len(tables[SINGLE]))}
             label, kind = f"{len(tables[SINGLE]):,} (largest table, complete)", "real"
+        elif key == "pooled":
+            rows = {name: np.arange(len(frame)) for name, frame in tables.items()}
+            label, kind = "POOLED: the complete tables together", "pooled"
         elif key == "1e4":
             rows = {SINGLE: np.sort(rng.choice(len(tables[SINGLE]), sizes["1e4"], replace=False))}
             label, kind = "10^4 (one table, random)", "real"
@@ -244,7 +255,8 @@ def run_set(entry: dict[str, Any], repeat: int, spectra: dict[str, Path], work: 
                          "dataset": name, "dataset_rows": part["rows"], "distinct_rows": part["distinct_rows"], "backend": backend, "step": step,
                          "wall_seconds": round(result["wall_seconds"], 3), "call_seconds": round(result["call_seconds"], 3),
                          "peak_rss_mb": round(result["peak_rss_mb"], 1), "unique_predictions": result.get("unique_predictions"),
-                         "failed": result.get("failed"), "output_rows": result.get("rows"), "output_bytes": result.get("bytes")})
+                         "failed": result.get("failed"), "output_rows": result.get("rows"), "output_bytes": result.get("bytes"),
+                         "unique_peptidoforms": result.get("unique_peptidoforms"), "unique_peptidoform_charges": result.get("unique_peptidoform_charges")})
         if backend != "koina":
             shutil.rmtree(base, ignore_errors=True)  # predictions and scores of 10^6 PSMs take gigabytes; the numbers are recorded
     return rows
@@ -255,7 +267,7 @@ def summarise(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     repeats; peak memory, the largest over the tables, likewise."""
     from collections import defaultdict
 
-    per_repeat: dict[tuple, dict[str, float]] = defaultdict(lambda: {"seconds": 0.0, "peak": 0.0, "unique": 0})
+    per_repeat: dict[tuple, dict[str, float]] = defaultdict(lambda: {"seconds": 0.0, "peak": 0.0, "unique": 0, "peptidoforms": 0, "rows": 0})
     meta: dict[tuple, dict[str, Any]] = {}
     for r in rows:
         key = (r["set"], r["backend"], r["step"], r["repeat"])
@@ -263,6 +275,8 @@ def summarise(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         agg["seconds"] += r["call_seconds"]
         agg["peak"] = max(agg["peak"], r["peak_rss_mb"])
         agg["unique"] += int(r["unique_predictions"] or 0)
+        agg["peptidoforms"] += int(r.get("unique_peptidoforms") or 0)
+        agg["rows"] += int(r.get("output_rows") or 0) if r["step"] == "load" else 0
         meta[key[:3]] = {"set_label": r["set_label"], "kind": r["kind"], "psms": r["psms"]}
     out = []
     for key3, info in meta.items():
@@ -272,8 +286,16 @@ def summarise(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "seconds_median": round(statistics.median(seconds), 2), "seconds_min": round(min(seconds), 2), "seconds_max": round(max(seconds), 2),
                     "peak_rss_mb_median": round(statistics.median(peaks), 0), "peak_rss_mb_max": round(max(peaks), 0),
                     "seconds_per_1000_psms": round(statistics.median(seconds) / info["psms"] * 1000, 3),
-                    "unique_predictions": reps[0]["unique"] or None})
-    order = {k: i for i, k in enumerate(["1e4", "full", "1e5", "1e6"])}
+                    "unique_predictions": reps[0]["unique"] or None, "unique_peptidoforms": reps[0]["peptidoforms"] or None,
+                    "rows_loaded": reps[0]["rows"] or None})
+    # set-level counts, from the first repeat: rows the adapters loaded and unique peptidoforms (load step), unique
+    # peptidoform/charge requests that MS2PIP predicted (predict step); summed over a set's tables
+    for row in out:
+        first = {step: per_repeat.get((row["set"], row["backend"], step, 1), {}) for step in ("load", "predict")}
+        row["rows_loaded"] = first["load"].get("rows") or row.get("rows_loaded")
+        row["unique_peptidoforms"] = first["load"].get("peptidoforms") or row.get("unique_peptidoforms")
+        row["unique_predictions"] = first["predict"].get("unique") or row.get("unique_predictions")
+    order = {k: i for i, k in enumerate(SET_ORDER)}
     return sorted(out, key=lambda r: (r["backend"] != "ms2pip", order.get(r["set"], 9), STEPS.index(r["step"])))
 
 
@@ -335,18 +357,31 @@ def results_markdown(summary: list[dict[str, Any]], sets: list[dict[str, Any]], 
     pool = provenance["pool"]
     lines += ["", f"No deposited table reaches 10^5 PSMs: the largest, Arabidopsis/FragPipe, has {pool['largest']:,} rows, and the four "
               f"tables with scan numbers have {pool['rows']:,} rows together ({pool['by_table']}). Casanovo's predictions have no scan numbers "
-              "and are left out. 10^5 is therefore a POOLED set of the four tables, and 10^6 a POOLED set RESAMPLED with "
+              "and are left out. Beyond each complete table, the largest real set is therefore the four tables POOLED (all their rows), and 10^6 a POOLED set RESAMPLED with "
               f"replacement (each row about {pool['resampled'] / pool['rows']:.1f} times on average). Rows the adapters drop (InstaNovo rows without a "
               "prediction) are part of the tables and are counted as read. A pooled set runs as one batch per table; its time is the sum, its memory the "
               "largest batch. Prediction is done once per unique peptidoform and charge, so at 10^6 MS2PIP predicts the unique requests "
               "(column `unique predictions`), while loading, scoring and the reports handle every row.", "",
               f"## Results ({provenance['backend']}, local)", "",
-              "Median wall time of the step over the repeats (range in brackets) and peak resident memory of its process.", "",
-              "| Set | PSMs | Step | Repeats | Time (s) | s per 1,000 PSMs | Peak RSS (MB) | Unique predictions |", "|---|---|---|---|---|---|---|---|"]
-    for r in (r for r in summary if r["backend"] != "koina"):
-        lines.append(f"| {r['set_label']} | {r['psms']:,} | {STEP_TITLES[r['step']]} | {r['repeats']} | {r['seconds_median']:,.1f} "
-                     f"[{r['seconds_min']:,.1f}–{r['seconds_max']:,.1f}] | {r['seconds_per_1000_psms']:.2f} | {r['peak_rss_mb_median']:,.0f} | "
-                     f"{r['unique_predictions'] or ''} |")
+              "Per set: the rows, what the adapters loaded, the unique peptidoforms and the unique peptidoform/charge requests MS2PIP "
+              "predicted (summed over a set's tables); then, per step, the median time over the repeats and the peak resident memory "
+              "of the step's process. Ranges over repeats are in `summary.csv`.", "",
+              "| Set | Rows | Loaded | Unique peptidoforms | Predicted (unique pep./charge) | Repeats | "
+              + " | ".join(f"{STEP_TITLES[s]} s (MB)" for s in STEPS) + " |",
+              "|---|---|---|---|---|---|" + "---|" * len(STEPS)]
+    local = [r for r in summary if r["backend"] != "koina"]
+    for key in dict.fromkeys(r["set"] for r in local):
+        by_step = {r["step"]: r for r in local if r["set"] == key}
+        first = next(iter(by_step.values()))
+        cells = [f"{by_step[st]['seconds_median']:,.1f} ({by_step[st]['peak_rss_mb_median']:,.0f})" if st in by_step else "–" for st in STEPS]
+        lines.append(f"| {first['set_label']} | {first['psms']:,} | {first['rows_loaded'] or 0:,} | {first['unique_peptidoforms'] or 0:,} | "
+                     f"{first['unique_predictions'] or 0:,} | {first['repeats']} | " + " | ".join(cells) + " |")
+    lines += ["", "Seconds per 1,000 rows (median):", "", "| Set | " + " | ".join(STEP_TITLES[s] for s in STEPS) + " |",
+              "|---|" + "---|" * len(STEPS)]
+    for key in dict.fromkeys(r["set"] for r in local):
+        by_step = {r["step"]: r for r in local if r["set"] == key}
+        first = next(iter(by_step.values()))
+        lines.append(f"| {first['set_label']} | " + " | ".join(f"{by_step[st]['seconds_per_1000_psms']:.3f}" if st in by_step else "–" for st in STEPS) + " |")
     koina = [r for r in summary if r["backend"] == "koina"]
     if koina:
         lines += ["", "## Koina (Prosit 2020 HCD), network-dependent", "",

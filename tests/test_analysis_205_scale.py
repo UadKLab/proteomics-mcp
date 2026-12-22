@@ -50,7 +50,7 @@ def test_runs_on_a_tiny_input(tmp_path):
     out = tmp_path / "out"
     assert bench.main(["--out", str(out), "--supplement", str(supplement), "--spectra", json.dumps({"arabidopsis_fragpipe": str(feather)}),
                        "--datasets", "arabidopsis_fragpipe", "--set-sizes", json.dumps({"1e4": 3, "1e5": 4, "1e6": 12}),
-                       "--sets", "1e4:2,full:1,1e5:1,1e6:1", "--backend", "mock", "--no-koina"]) == 0
+                       "--sets", "1e4:2,arabidopsis_fragpipe:1,pooled:1,1e6:1", "--backend", "mock", "--no-koina"]) == 0
     for name in ("benchmark.csv", "summary.csv", "results.md", "provenance.json", "figure_205_scale.png", "figure_205_scale.pdf"):
         assert (out / name).is_file(), name
     rows = list(csv.DictReader((out / "benchmark.csv").open(encoding="utf-8")))
@@ -58,16 +58,17 @@ def test_runs_on_a_tiny_input(tmp_path):
     assert sum(1 for r in rows if r["set"] == "1e4") == 2 * len(bench.STEPS)  # two repeats
     assert all(float(r["peak_rss_mb"]) > 0 and float(r["call_seconds"]) >= 0 for r in rows)
     scored = [r for r in rows if r["step"] == "score"]
-    assert {r["set"]: int(r["dataset_rows"]) for r in scored} == {"1e4": 3, "full": 5, "1e5": 4, "1e6": 12}
+    assert {r["set"]: int(r["dataset_rows"]) for r in scored} == {"1e4": 3, "arabidopsis_fragpipe": 5, "pooled": 5, "1e6": 12}
     resampled = next(r for r in scored if r["set"] == "1e6")
     assert int(resampled["distinct_rows"]) <= 5  # 12 rows drawn with replacement from 5
     summary = list(csv.DictReader((out / "summary.csv").open(encoding="utf-8")))
-    assert {(r["set"], r["step"]) for r in summary} == {(s, step) for s in ("1e4", "full", "1e5", "1e6") for step in bench.STEPS}
+    assert {(r["set"], r["step"]) for r in summary} == {(s, step) for s in ("1e4", "arabidopsis_fragpipe", "pooled", "1e6") for step in bench.STEPS}
+    assert all(r["unique_peptidoforms"] and r["unique_predictions"] and r["rows_loaded"] for r in summary)
     provenance = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
     assert {"git_commit", "git_dirty", "hardware", "versions", "ms2pip_threads", "seed"} <= set(provenance)
     text = (out / "results.md").read_text(encoding="utf-8")
     assert "POOLED" in text and "RESAMPLED" in text and "Hardware" in text
-    assert text.count("| Table loading |") == 4 and "| Scoring |" in text  # one row per set
+    assert "| Unique peptidoforms |" in text and text.count("POOLED") >= 2
     assert all(r["output_rows"] for r in scored)  # rows scored are recorded
 
 

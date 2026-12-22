@@ -24,9 +24,12 @@ Casanovo's predictions (9,053) have no scan numbers, so they cannot be matched t
 | Set | Rows | Kind |
 |---|---|---|
 | `1e4` | 10,000 drawn at random from the Arabidopsis/FragPipe table | real |
-| `full` | the Arabidopsis/FragPipe table, complete (52,530) | real, the largest available |
-| `1e5` | 100,000 drawn at random from the four tables together (130,789 rows), without replacement | **pooled** |
+| `sbrodae_pd`, `proteometools_maxquant`, `hela_instanovo`, `arabidopsis_fragpipe` | each table complete: 9,068, 22,782, 46,409, 52,530 | real |
+| `pooled` | the four complete tables together, 130,789 rows | **pooled** |
 | `1e6` | 1,000,000 drawn at random from the four tables, with replacement (each row about 7.6 times on average) | **pooled, resampled** |
+
+For every set the script records the rows, the rows the adapters load (InstaNovo rows without a prediction are dropped),
+the unique peptidoforms, and the unique peptidoform/charge requests MS2PIP predicts.
 
 Each set is written in each engine's own table format, so loading parses real files. The seed is 205.
 
@@ -48,7 +51,7 @@ interpreter start and imports are not included; the baseline import RSS is recor
   is the sum over its batches, and its peak memory the largest batch's.
 - **Prediction deduplicates** identical peptidoform/charge requests. At 10^6, therefore, MS2PIP predicts only the
   unique requests (recorded as `unique_predictions`), while loading, scoring and the reports handle every row.
-- **Repeats:** three at `1e4`, `full` and `1e5`; one at `1e6`. The table reports the median and the range.
+- **Repeats:** three for every set up to `pooled`; one at `1e6`. The table reports the median, `summary.csv` the range.
 - **Koina** (Prosit 2020 HCD) is measured once, at `1e4`, with an empty prediction cache. Its time depends on the
   network and on the server, so it is reported separately.
 - **Provenance:** hardware (CPU, cores, RAM, OS), the Python and package versions, the commit and `git_dirty`, and
@@ -63,7 +66,7 @@ caffeinate -i uv run python analyses/205_scale/benchmark.py --out ~/pmcp/analyse
 
 `--cache-dir` (default `OUT/cache`) holds the Zenodo supplement, the RAW files (about 4.7 GB) and their Feather
 tables, and must be outside the repository. ThermoRawFileParser is given as in
-`analyses/207_random_matches/README.md`. `--sets 1e4:3,full:3,1e5:3,1e6:1` chooses the sets and repeats, and
+`analyses/207_random_matches/README.md`. `--sets 1e4:3,sbrodae_pd:3,proteometools_maxquant:3,hela_instanovo:3,arabidopsis_fragpipe:3,pooled:3,1e6:1` (the default) chooses the sets and repeats, and
 `--no-koina` skips Koina.
 
 ## Outputs (in `--out`)
