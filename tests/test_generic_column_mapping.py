@@ -14,6 +14,8 @@ from proteomics_mcp.cli import build_parser, main
 from proteomics_mcp.server import mcp
 from proteomics_mcp.tools.workflows import GENERIC_MAPPING_KEYS, build_prediction_batch_tool, load_candidates_tool, score_from_prediction_batch_tool
 
+from _spectrum_fakes import patch_spectrum_loader
+
 MAPPING = {"peptide_column": "Sequence", "scan_column": "Scan", "charge_column": "Charge", "score_column": "Score",
            "score_type": "confidence_0_1", "spectrum_id_column": "Run", "source_engine": "mapped"}
 
@@ -149,7 +151,7 @@ def test_every_cli_command_with_an_adapter_accepts_a_column_mapping(generic_tabl
 def test_generic_prediction_batch_is_scored_with_its_mapping(generic_table, tmp_path, monkeypatch):
     """score_from_prediction_batch reloads the candidates with the mapping recorded in the prediction manifest."""
     table, mapping = generic_table
-    monkeypatch.setattr(workflows, "load_spectrum_from_table", lambda *_, **__: workflows.ObservedSpectrum(
+    patch_spectrum_loader(monkeypatch, lambda *_, **__: workflows.ObservedSpectrum(
         mz=[200.0, 300.0, 400.0], intensity=[10.0, 20.0, 5.0], precursor_mz=400.0, precursor_charge=2))
     manifest = build_prediction_batch_tool(path=str(table), output_prefix=str(tmp_path / "batch"), adapter="generic",
                                            column_mapping_path=str(mapping), predictor_backend="mock")

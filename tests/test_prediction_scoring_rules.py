@@ -20,6 +20,8 @@ from proteomics_mcp.tools.workflows import (
     score_spectrum_tool,
 )
 
+from _spectrum_fakes import patch_spectrum_loader
+
 FIXTURE = Path(__file__).parent / "fixtures" / "koina_prosit2020_FFLVLR_z2.json"
 SIMILARITY = ("spectral_angle", "cosine_similarity", "pearson_correlation")
 
@@ -186,7 +188,7 @@ def candidates(tmp_path):
 
 def _fake_spectra(monkeypatch):
     spectrum = workflows.ObservedSpectrum(mz=[200.0, 300.0, 400.0], intensity=[10.0, 20.0, 5.0], precursor_mz=500.0, precursor_charge=2)
-    monkeypatch.setattr(workflows, "load_spectrum_from_table", lambda *_, **__: spectrum)
+    patch_spectrum_loader(monkeypatch, lambda *_, **__: spectrum)
 
 
 def test_scored_batch_records_settings_and_the_scored_ions(candidates, tmp_path, monkeypatch):

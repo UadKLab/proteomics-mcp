@@ -192,6 +192,142 @@ def _same_peaks(spectra: pd.DataFrame, mz_col: str, int_col: str) -> bool:
     return all((to_float_list(row[mz_col]), to_float_list(row[int_col])) == reference for _, row in spectra.iloc[1:].iterrows())
 
 
+class SpectrumTableIndex:
+    """A spectrum table read once, for looking up many spectra (#241, #86).
+
+    load_spectrum_from_table read the whole table and computed the run name of every spectrum for each lookup, so a
+    batch paid for the size of the run on every row. The index reads the table and computes run names once, and builds
+    the per-run lookups (scan number, scan, spectrum id) the first time they are needed. lookup() applies exactly the
+    rules of load_spectrum_from_table, which is now a one-shot use of this class.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = path
+        self.frame = load_spectrum_table(path)
+        self.run_stems, self.run_column = spectra_run_names(self.frame)
+        self.run_count = int(self.run_stems.nunique()) if self.run_stems is not None else 1
+        self._runs: dict[str, pd.DataFrame] = {}
+        self._maps: dict[tuple[str | None, str], dict[Any, list[Any]]] = {}
+
+    def _run_frame(self, wanted_run: str) -> pd.DataFrame:
+        if wanted_run not in self._runs:
+            self._runs[wanted_run] = self.frame[self.run_stems == wanted_run]
+        return self._runs[wanted_run]
+
+    def _map(self, run_key: str | None, candidates: pd.DataFrame, kind: str) -> dict[Any, list[Any]]:
+        """Index labels of the run's rows, in table order, by scan number (as pd.to_numeric(...) == scan), parsed scan,
+        scan text or spectrum id: the rows the boolean filters of load_spectrum_from_table selected."""
+        key = (run_key, kind)
+        if key not in self._maps:
+            if kind == "scan_number":
+                keys = pd.to_numeric(candidates["scan_number"], errors="coerce")
+                keys = keys.map(lambda v: int(v) if pd.notna(v) and float(v).is_integer() else None)
+            elif kind == "scan":
+                keys = candidates["scan"].map(parse_scan_number)
+            elif kind == "scan_text":
+                keys = candidates["scan"].astype(str)
+            else:
+                keys = candidates[kind].astype(str)
+            mapping: dict[Any, list[Any]] = {}
+            for label, value in zip(candidates.index, keys):
+                if value is not None:
+                    mapping.setdefault(value, []).append(label)
+            self._maps[key] = mapping
+        return self._maps[key]
+
+    def lookup(
+        self,
+        *,
+        scan_number: int | None = None,
+        spectrum_id: str | None = None,
+        experiment_name: str | None = None,
+        spectrum_index: int | None = None,
+    ) -> ObservedSpectrum:
+        frame = self.frame
+        candidates = frame
+        run_key: str | None = None
+        if (
+            scan_number is None
+            and spectrum_index is None
+            and spectrum_id is not None
+            and "spectrum_id" not in frame.columns
+            and "scan" not in frame.columns
+        ):
+            id_run, id_scan = run_from_spectrum_id(spectrum_id)
+            if id_scan is not None:
+                scan_number = id_scan
+                experiment_name = experiment_name or id_run
+        run_stems, run_column, run_count = self.run_stems, self.run_column, self.run_count
+        run_matched = False
+        wanted_run = run_name(experiment_name)
+        if wanted_run is not None and run_stems is not None:
+            filtered = self._run_frame(wanted_run)
+            if not filtered.empty:
+                candidates = filtered
+                run_key = wanted_run
+                run_matched = True
+            elif run_count > 1:
+                examples = ", ".join(sorted(run_stems.dropna().unique())[:5])
+                raise LookupError(
+                    f"No run named {wanted_run!r} among the {run_count} runs in the spectrum table ({run_column}: {examples}); "
+                    "pass a run name (experiment_name) that matches one of them."
+                )
+        if scan_number is None and spectrum_index is not None:
+            # A position is only meaningful within one run, in the order of the source file.
+            if not run_matched and run_count > 1:
+                raise LookupError(f"Spectrum index {spectrum_index} needs a run name that matches one of the {run_count} runs in the table.")
+            if not 0 <= int(spectrum_index) < len(candidates):
+                raise LookupError(f"Spectrum index {spectrum_index} is outside the run's {len(candidates)} spectra.")
+            candidates = candidates.iloc[[int(spectrum_index)]]
+        elif scan_number is not None:
+            if "scan_number" in candidates.columns:
+                labels = self._map(run_key, candidates, "scan_number").get(int(scan_number), [])
+            elif "scan" in candidates.columns:
+                labels = self._map(run_key, candidates, "scan").get(int(scan_number), [])
+            else:
+                raise ValueError("Spectrum table has no scan_number or scan column.")
+            candidates = candidates.loc[labels]
+        elif spectrum_id is not None:
+            if "spectrum_id" in candidates.columns:
+                labels = self._map(run_key, candidates, "spectrum_id").get(str(spectrum_id), [])
+            elif "scan" in candidates.columns:
+                labels = self._map(run_key, candidates, "scan_text").get(str(spectrum_id), [])
+            else:
+                raise ValueError("Spectrum table has no spectrum_id or scan column.")
+            candidates = candidates.loc[labels]
+        else:
+            raise ValueError("Either scan_number or spectrum_id must be provided.")
+        if candidates.empty:
+            raise LookupError("No matching spectrum found in table.")
+        mz_col = "mz_array" if "mz_array" in candidates.columns else "mz"
+        int_col = "intensity_array" if "intensity_array" in candidates.columns else "intensity"
+        if len(candidates) > 1 and not _same_peaks(candidates, mz_col, int_col):
+            # Identical copies (MGF charge-state enumeration) are harmless; different spectra are not.
+            target = f"scan {scan_number}" if scan_number is not None else f"spectrum id {spectrum_id!r}"
+            runs = sorted(run_stems.loc[candidates.index].dropna().unique()) if run_stems is not None else []
+            raise LookupError(
+                f"{len(candidates)} different spectra match {target}" + (f" in runs {', '.join(runs)}" if runs else "")
+                + "; pass the run name (experiment_name) or a unique identifier."
+            )
+        row = candidates.iloc[0].to_dict()
+        scan = row.get("scan_number") if _present(row.get("scan_number")) else parse_scan_number(row.get("scan"))
+        nested_metadata = row.get("metadata")
+        metadata = dict(nested_metadata) if isinstance(nested_metadata, dict) else {}
+        metadata.update({k: v for k, v in row.items() if k not in {mz_col, int_col, "metadata"}})
+        return ObservedSpectrum(
+            mz=to_float_list(row.get(mz_col)),
+            intensity=to_float_list(row.get(int_col)),
+            spectrum_id=str(row.get("spectrum_id") or row.get("scan") or scan),
+            scan_number=int(scan) if _present(scan) else None,
+            precursor_mz=float(row["precursor_mz"]) if _present(row.get("precursor_mz")) else None,
+            # Missing values read from Feather are NaN, not None: e.g. spectra without an assigned charge (#76)
+            precursor_charge=int(row["precursor_charge"]) if _present(row.get("precursor_charge")) else None,
+            rt_seconds=float(row["rt"]) if _present(row.get("rt")) else None,
+            source=str(self.path),
+            metadata=metadata,
+        )
+
+
 def load_spectrum_from_table(
     path: str | Path,
     *,
@@ -207,86 +343,11 @@ def load_spectrum_from_table(
     falling back to another run; in a single-run table it refers to that run. A lookup that matches several different
     spectra raises LookupError rather than returning the first (#76). A spectrum id "<run>:<scan>" is looked up by run
     and scan when the table has no spectrum_id column.
+
+    For many lookups in one table, build a SpectrumTableIndex once and call its lookup() (#241).
     """
-    frame = load_spectrum_table(path)
-    candidates = frame
-    if (
-        scan_number is None
-        and spectrum_index is None
-        and spectrum_id is not None
-        and "spectrum_id" not in frame.columns
-        and "scan" not in frame.columns
-    ):
-        id_run, id_scan = run_from_spectrum_id(spectrum_id)
-        if id_scan is not None:
-            scan_number = id_scan
-            experiment_name = experiment_name or id_run
-    run_stems, run_column = spectra_run_names(frame)
-    run_count = int(run_stems.nunique()) if run_stems is not None else 1
-    run_matched = False
-    wanted_run = run_name(experiment_name)
-    if wanted_run is not None and run_stems is not None:
-        filtered = frame[run_stems == wanted_run]
-        if not filtered.empty:
-            candidates = filtered
-            run_matched = True
-        elif run_count > 1:
-            examples = ", ".join(sorted(run_stems.dropna().unique())[:5])
-            raise LookupError(
-                f"No run named {wanted_run!r} among the {run_count} runs in the spectrum table ({run_column}: {examples}); "
-                "pass a run name (experiment_name) that matches one of them."
-            )
-    if scan_number is None and spectrum_index is not None:
-        # A position is only meaningful within one run, in the order of the source file.
-        if not run_matched and run_count > 1:
-            raise LookupError(f"Spectrum index {spectrum_index} needs a run name that matches one of the {run_count} runs in the table.")
-        if not 0 <= int(spectrum_index) < len(candidates):
-            raise LookupError(f"Spectrum index {spectrum_index} is outside the run's {len(candidates)} spectra.")
-        candidates = candidates.iloc[[int(spectrum_index)]]
-    elif scan_number is not None:
-        if "scan_number" in candidates.columns:
-            candidates = candidates[pd.to_numeric(candidates["scan_number"], errors="coerce") == int(scan_number)]
-        elif "scan" in candidates.columns:
-            candidates = candidates[candidates["scan"].map(parse_scan_number) == int(scan_number)]
-        else:
-            raise ValueError("Spectrum table has no scan_number or scan column.")
-    elif spectrum_id is not None:
-        if "spectrum_id" in candidates.columns:
-            candidates = candidates[candidates["spectrum_id"].astype(str) == str(spectrum_id)]
-        elif "scan" in candidates.columns:
-            candidates = candidates[candidates["scan"].astype(str) == str(spectrum_id)]
-        else:
-            raise ValueError("Spectrum table has no spectrum_id or scan column.")
-    else:
-        raise ValueError("Either scan_number or spectrum_id must be provided.")
-    if candidates.empty:
-        raise LookupError("No matching spectrum found in table.")
-    mz_col = "mz_array" if "mz_array" in candidates.columns else "mz"
-    int_col = "intensity_array" if "intensity_array" in candidates.columns else "intensity"
-    if len(candidates) > 1 and not _same_peaks(candidates, mz_col, int_col):
-        # Identical copies (MGF charge-state enumeration) are harmless; different spectra are not.
-        target = f"scan {scan_number}" if scan_number is not None else f"spectrum id {spectrum_id!r}"
-        runs = sorted(run_stems.loc[candidates.index].dropna().unique()) if run_stems is not None else []
-        raise LookupError(
-            f"{len(candidates)} different spectra match {target}" + (f" in runs {', '.join(runs)}" if runs else "")
-            + "; pass the run name (experiment_name) or a unique identifier."
-        )
-    row = candidates.iloc[0].to_dict()
-    scan = row.get("scan_number") if _present(row.get("scan_number")) else parse_scan_number(row.get("scan"))
-    nested_metadata = row.get("metadata")
-    metadata = dict(nested_metadata) if isinstance(nested_metadata, dict) else {}
-    metadata.update({k: v for k, v in row.items() if k not in {mz_col, int_col, "metadata"}})
-    return ObservedSpectrum(
-        mz=to_float_list(row.get(mz_col)),
-        intensity=to_float_list(row.get(int_col)),
-        spectrum_id=str(row.get("spectrum_id") or row.get("scan") or scan),
-        scan_number=int(scan) if _present(scan) else None,
-        precursor_mz=float(row["precursor_mz"]) if _present(row.get("precursor_mz")) else None,
-        # Missing values read from Feather are NaN, not None: e.g. spectra without an assigned charge (#76)
-        precursor_charge=int(row["precursor_charge"]) if _present(row.get("precursor_charge")) else None,
-        rt_seconds=float(row["rt"]) if _present(row.get("rt")) else None,
-        source=str(path),
-        metadata=metadata,
+    return SpectrumTableIndex(path).lookup(
+        scan_number=scan_number, spectrum_id=spectrum_id, experiment_name=experiment_name, spectrum_index=spectrum_index
     )
 
 

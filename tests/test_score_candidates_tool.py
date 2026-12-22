@@ -8,6 +8,8 @@ import pandas as pd
 import proteomics_mcp.tools.workflows as workflows
 from proteomics_mcp.tools.workflows import score_candidates_tool, score_spectrum_tool, summarize_score_metrics_tool
 
+from _spectrum_fakes import patch_spectrum_loader
+
 
 def test_score_candidates_tool_scores_table(monkeypatch, tmp_path):
     candidates_path = tmp_path / "preds.csv"
@@ -28,7 +30,7 @@ def test_score_candidates_tool_scores_table(monkeypatch, tmp_path):
             }
         ]
     )
-    monkeypatch.setattr(workflows, "load_spectrum_from_table", lambda *_, **__: workflows.ObservedSpectrum(mz=[200.0, 300.0], intensity=[10.0, 20.0], precursor_mz=500.0, precursor_charge=2))
+    patch_spectrum_loader(monkeypatch, lambda *_, **__: workflows.ObservedSpectrum(mz=[200.0, 300.0], intensity=[10.0, 20.0], precursor_mz=500.0, precursor_charge=2))
     output_path = tmp_path / "scores.csv"
     status_path = tmp_path / "scores_status.json"
 
@@ -74,7 +76,7 @@ def test_score_candidates_tool_supports_fragpipe_adapter(monkeypatch, tmp_path):
         seen["experiment_name"] = experiment_name
         return workflows.ObservedSpectrum(mz=[200.0, 300.0], intensity=[10.0, 20.0], precursor_mz=500.0, precursor_charge=2)
 
-    monkeypatch.setattr(workflows, "load_spectrum_from_table", fake_loader)
+    patch_spectrum_loader(monkeypatch, fake_loader)
     output_path = tmp_path / "scores.csv"
 
     summary = score_candidates_tool(
@@ -116,7 +118,7 @@ def test_score_candidates_tool_supports_proteome_discoverer_adapter(monkeypatch,
         seen["experiment_name"] = experiment_name
         return workflows.ObservedSpectrum(mz=[200.0, 300.0], intensity=[10.0, 20.0], precursor_mz=500.0, precursor_charge=2)
 
-    monkeypatch.setattr(workflows, "load_spectrum_from_table", fake_loader)
+    patch_spectrum_loader(monkeypatch, fake_loader)
     output_path = tmp_path / "scores.csv"
 
     summary = score_candidates_tool(
@@ -149,7 +151,7 @@ def test_score_candidates_tool_supports_maxquant_adapter(monkeypatch, tmp_path):
         seen["experiment_name"] = experiment_name
         return workflows.ObservedSpectrum(mz=[200.0, 300.0], intensity=[10.0, 20.0], precursor_mz=500.0, precursor_charge=2)
 
-    monkeypatch.setattr(workflows, "load_spectrum_from_table", fake_loader)
+    patch_spectrum_loader(monkeypatch, fake_loader)
     output_path = tmp_path / "scores.csv"
 
     summary = score_candidates_tool(
@@ -182,7 +184,7 @@ def test_score_candidates_tool_supports_casanovo_adapter(monkeypatch, tmp_path):
         seen["experiment_name"] = experiment_name
         return workflows.ObservedSpectrum(mz=[200.0, 300.0], intensity=[10.0, 20.0], precursor_mz=500.0, precursor_charge=2)
 
-    monkeypatch.setattr(workflows, "load_spectrum_from_table", fake_loader)
+    patch_spectrum_loader(monkeypatch, fake_loader)
     output_path = tmp_path / "scores.csv"
 
     summary = score_candidates_tool(
