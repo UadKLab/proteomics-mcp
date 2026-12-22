@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any, Literal
 
+from proteomics_mcp.core.peptide_input import split_charge
+
 ToleranceUnit = Literal["ppm", "Da"]
 NormalizationMode = Literal["basepeak", "tic", "l2", "none"]
 
@@ -52,6 +54,12 @@ class CandidatePSM:
     # Problems found while reading this row that may make the peptidoform or its scores wrong, e.g. MaxQuant fixed
     # modifications that could not be applied (#101)
     warnings: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        # "PEPTIDE/2" is ProForma for a peptide with its charge: keep the charge in its own field, once (#196)
+        self.peptidoform, self.precursor_charge = split_charge(
+            self.peptidoform, self.precursor_charge, field="peptidoform", charge_field="precursor_charge"
+        )
 
     def model_dump(self) -> dict[str, Any]:
         return model_dump(self)

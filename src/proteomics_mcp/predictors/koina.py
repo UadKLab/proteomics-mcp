@@ -6,10 +6,11 @@ from pathlib import Path
 import re
 import tempfile
 from typing import Any
-from urllib import parse, request
+from urllib import error as urllib_error, parse, request
 
 from proteomics_mcp.adapters.modifications import normalize_peptidoform_to_unimod_style
 from proteomics_mcp.core.annotation import parse_peptidoform
+from proteomics_mcp.core.peptide_input import split_charge
 from proteomics_mcp.core.ion_annotation import parse_ion_annotation
 from proteomics_mcp.models.schemas import PredictedFragment, PredictedSpectrum
 
@@ -316,8 +317,21 @@ def _request_koina_predictions(
     endpoint = server_url.rstrip("/") + f"/v2/models/{parse.quote(model, safe='')}/infer"
     encoded = json.dumps(payload).encode("utf-8")
     req = request.Request(endpoint, data=encoded, headers={"Content-Type": "application/json"})
-    with _urlopen(req, timeout_seconds) as response:
-        return json.loads(response.read().decode("utf-8"))
+    try:
+        with _urlopen(req, timeout_seconds) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib_error.HTTPError as exc:
+        if not 400 <= exc.code < 500:
+            raise
+        # Koina explains a refusal in the body ("Failed to process ... TypeError ..."); pass it on with the input (#197)
+        try:
+            detail = str(json.loads(exc.read().decode("utf-8")).get("error") or "")
+        except Exception:  # noqa: BLE001 - the body is only a better message
+            detail = ""
+        shown = ", ".join(repr(sequence) for sequence, _ in items[:3]) + (f" and {len(items) - 3} more" if len(items) > 3 else "")
+        hint = (" Prosit 2020 models take only C[UNIMOD:4] and M[UNIMOD:35] as modifications (N-terminal acetylation is refused)."
+                if model.startswith("Prosit_2020") else "")
+        raise ValueError(f"Koina model {model} refused {shown} (HTTP {exc.code}).{hint} Koina said: {detail[:300] or exc.reason}") from exc
 
 
 def predict_fragments_koina_batch(
@@ -333,6 +347,7 @@ def predict_fragments_koina_batch(
     batch_size: int = _DEFAULT_BATCH_SIZE,
     cache_dir: str | None = None,
 ) -> list[PredictedSpectrum]:
+    items = [split_charge(peptidoform, charge, charge_field="precursor_charge") for peptidoform, charge in items]  # #196
     normalized_items = [(_normalize_peptidoform_for_koina(peptidoform), int(charge)) for peptidoform, charge in items]
     for peptidoform, precursor_charge in normalized_items:
         _validate_prosit_constraints(peptidoform, precursor_charge, model)
