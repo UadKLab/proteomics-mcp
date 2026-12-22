@@ -911,6 +911,15 @@ def _ion_count_summary(counts: Any) -> str | None:
     return ", ".join(parts) if parts else None
 
 
+def _spectrum_usi(candidate: dict[str, Any], observed: dict[str, Any]) -> str | None:
+    """The spectrum's USI, if it has one: the candidate's, the one it was retrieved by, or an ID that is a USI (#199)."""
+    metadata = observed.get("metadata") if isinstance(observed.get("metadata"), dict) else {}
+    for value in (candidate.get("usi"), metadata.get("usi"), observed.get("spectrum_id"), candidate.get("spectrum_id")):
+        if isinstance(value, str) and value.strip().lower().startswith("mzspec:"):
+            return value.strip()
+    return None
+
+
 def _scan_from_usi(usi: Any) -> str | None:
     if not usi:
         return None
@@ -973,6 +982,7 @@ def _prediction_metadata_panel(
     predictor_label = " / ".join(str(part) for part in (predictor, model) if part)
     scan_number = candidate.get("scan_number") or observed.get("scan_number") or _scan_from_usi(candidate.get("usi"))
     spectrum_id = candidate.get("spectrum_id") or observed.get("spectrum_id")
+    usi = _spectrum_usi(candidate, observed)
     isolation_target = f"{precursor_target_mz:.5f}" if precursor_target_mz is not None else None
     fragmentation_method = acquisition.get("fragmentation_method") or predictor_label or "NA"
     items: list[str] = []
@@ -999,7 +1009,7 @@ def _prediction_metadata_panel(
     items.extend(
         [
             _metadata_item("Scan", scan_number),
-            _metadata_item("Spectrum USI", spectrum_id),
+            _metadata_item("Spectrum USI", usi) if usi else _metadata_item("Spectrum ID", spectrum_id),
         ]
     )
     if include_predictor:
