@@ -161,7 +161,8 @@ EXPECTED = {
     "fig3a": {"labelled_peaks": 174},  # annotation defaults (#202); the published 0.1.10 figure had 237
     # precursor error from the spectrum's precursor m/z (603.274597), as for every engine since #179 (PR #180); MaxQuant's own,
     # recalibrated error is engine_precursor_mass_error_ppm (-0.029)
-    "fig3b": {"peptidoform": "AQNSC[UNIMOD:4]PIC[UNIMOD:4]QK", "labelled_peaks": 79,  # 110 in the published figure "precursor_mass_error_ppm": "1.462",
+    # labelled_peaks: annotation defaults (#202); the published figure had 110
+    "fig3b": {"peptidoform": "AQNSC[UNIMOD:4]PIC[UNIMOD:4]QK", "labelled_peaks": 79, "precursor_mass_error_ppm": "1.462",
               "legend_without": ["a+1", "d-alt"], "legend_with": ["precursor"]},
     "mirror_labels_removed": {"s5a": [], "s5b": ["y22++", "y23++", "y24++"], "s5c": ["b3+", "b6+", "y14+", "y15+", "y15++", "y17++"], "s5d": []},
 }
