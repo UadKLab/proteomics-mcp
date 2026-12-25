@@ -364,7 +364,7 @@ def plot(summary: list[dict[str, Any]], path: Path) -> None:
             ax.axvline(p, color="#94A3B8", lw=0.8, ls=":", zorder=0)
     if axes[0].get_legend_handles_labels()[0]:
         axes[0].legend(frameon=False, loc="upper left", fontsize=9)
-    axes[1].text(0.02, 0.98, "dotted: pooled sets (10^5 pooled, 10^6 resampled)", transform=axes[1].transAxes, va="top", fontsize=8, color="#64748B")
+    axes[1].text(0.02, 0.98, "dotted: pooled sets (the four tables together; 10^6 resampled with replacement)", transform=axes[1].transAxes, va="top", fontsize=8, color="#64748B")
     for suffix in (".png", ".pdf"):
         fig.savefig(path.with_suffix(suffix), dpi=200)
     plt.close(fig)
