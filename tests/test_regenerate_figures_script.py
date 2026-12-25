@@ -304,3 +304,14 @@ def test_figure4_seeded_subset(script):
     assert len(a) == 100 and a["row"].max() > 1000
     with pytest.raises(SystemExit):
         script.parse_args(["--out", "x", "--cache-dir", "c", "--figure4-seed", "1", "--figure4-mgf", "m.mgf"])
+
+
+def test_expected_values_have_every_key_verify_reads(script):
+    """verify() reads these keys; a missing one only shows up in a full run (#239 lost fig3b's precursor error)."""
+    import re
+
+    source = Path(script.__file__).read_text(encoding="utf-8")
+    body = source[source.index("def verify("):source.index("\n\n\n", source.index("def verify("))]
+    for name, key in set(re.findall(r'(expected_3b|EXPECTED\["fig3a"\])\["([a-z_]+)"\]', body)):
+        expected = script.EXPECTED["fig3b"] if name == "expected_3b" else script.EXPECTED["fig3a"]
+        assert key in expected, (name, key)
